@@ -81,7 +81,7 @@ function App() {
 function LucideIconSelect({label,value,onChange,includeNone=false}:{label:string;value:QRIcon;onChange:(icon:QRIcon)=>void;includeNone?:boolean}){
   const selected = QR_ICON_OPTIONS.find(option=>option.id===value) || QR_ICON_OPTIONS[1];
   const SelectedIcon = selected.Icon;
-  const options = includeNone ? QR_ICON_OPTIONS : QR_ICON_OPTIONS.filter(option=>option.id!=="none");
+  const options = [...(includeNone ? QR_ICON_OPTIONS : QR_ICON_OPTIONS.filter(option=>option.id!=="none"))].sort((a,b)=>a.label.localeCompare(b.label));
   return <label>{label}<div className="lucide-icon-select"><span className="lucide-icon-preview" aria-hidden="true"><SelectedIcon/></span><div className="select-wrap"><select value={value} onChange={event=>onChange(event.target.value as QRIcon)} aria-label={`${label} selection`}>{options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select><ChevronDown/></div></div></label>;
 }
 function QRBuilder({value,onChange}:{value:QRSettings;onChange:React.Dispatch<React.SetStateAction<QRSettings>>}){
