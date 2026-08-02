@@ -1,0 +1,21 @@
+@media print {
+  .paper {
+    display: flex !important;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100% !important;
+    height: calc(100vh - 2in) !important;
+    max-width: none !important;
+  }
+
+  .paper svg {
+    display: block;
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+  }
+
+  @page {
+    margin: 1.5in 0.5in 0.5in;
+  }
+}
