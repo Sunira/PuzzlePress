@@ -1,7 +1,6 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Calendar, Camera, Globe, Heart, Link, Mail, MapPin, Phone, Plane, Star, TicketsPlane, TrafficCone } from "lucide-react";
-import type { MazeResult, QRCodeResult, WordSearchResult, QRIcon } from "@puzzle-press/puzzle-engine";
+import type { MazeResult, QRCodeResult, WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { renderQrIcon } from "./qr-icons";
+export { QR_ICON_OPTIONS } from "./qr-icons";
 export type WorksheetOptions = { title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: string; endIcon?: string; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const palettes: Record<string, { accent: string; pale: string; ink: string }> = {
@@ -28,11 +27,6 @@ function wrapWordList(words: string[], maxCharacters = 64) {
   }
   if (current) rows.push(current);
   return rows;
-}
-const qrIcons = { plane: Plane, trafficCone: TrafficCone, ticketsPlane: TicketsPlane, link: Link, globe: Globe, mail: Mail, phone: Phone, mapPin: MapPin, calendar: Calendar, heart: Heart, star: Star, camera: Camera };
-function renderQrIcon(icon: QRIcon, x: number, y: number, size: number, color: string) {
-  if (icon === "none") return "";
-  return renderToStaticMarkup(createElement(qrIcons[icon], { x, y, width: size, height: size, color, strokeWidth: 2.4, "aria-hidden": true }));
 }
 export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeResult, options: WorksheetOptions) {
   const width = options.pageSize === "a4" ? 794 : 816, height = options.pageSize === "a4" ? 1123 : 1056;

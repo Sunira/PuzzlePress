@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Calendar, Camera, Check, ChevronDown, CircleAlert, CircleOff, Download, FileDown, FileJson, Globe, Grid3X3, Heart, KeyRound, Link, Mail, MapPin, Phone, Plane, QrCode, Route, Printer, RefreshCw, Save, Shuffle, Sparkles, Star, TicketsPlane, TrafficCone, Upload } from "lucide-react";
-import { generateMaze, generateQRCode, generateWordSearch, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
-import { renderWorksheet } from "@puzzle-press/renderer";
+import { Check, ChevronDown, CircleAlert, Download, FileDown, FileJson, Grid3X3, KeyRound, QrCode, Route, Printer, RefreshCw, Save, Shuffle, Sparkles, Upload } from "lucide-react";
+import { generateMaze, generateQRCode, generateWordSearch, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { QR_ICON_OPTIONS, renderWorksheet } from "@puzzle-press/renderer";
 import { downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
 import "./styles.css";
@@ -16,7 +16,7 @@ const DEFAULT_WORDS = "PLANET\nORBIT\nCOMET\nROCKET\nGALAXY\nMOON\nSTAR\nNEBULA\
 const randomSeed = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 type QRSettings = QRCodeOptions;
 const DEFAULT_QR_SETTINGS: QRSettings = { payloadType:"url", url:"https://sunira.dev", contactName:"", contactCompany:"", contactTitle:"", contactPhone:"", contactEmail:"", contactWebsite:"", contactAddress:"", smsPhone:"", smsMessage:"", emailTo:"", emailSubject:"", emailBody:"", foreground:"#111827", background:"#ffffff", errorCorrection:"H", icon:"plane", iconColor:"#111827", iconSize:14 };
-const QRSettingsSchema = z.object({ payloadType:z.enum(["url","vcard","sms","email"]), url:z.string(), contactName:z.string(), contactCompany:z.string(), contactTitle:z.string(), contactPhone:z.string(), contactEmail:z.string(), contactWebsite:z.string(), contactAddress:z.string(), smsPhone:z.string(), smsMessage:z.string(), emailTo:z.string(), emailSubject:z.string(), emailBody:z.string(), foreground:z.string().regex(/^#[0-9a-f]{6}$/i), background:z.string().regex(/^#[0-9a-f]{6}$/i), errorCorrection:z.enum(["M","Q","H"]), icon:z.enum(["none","plane","trafficCone","ticketsPlane","link","globe","mail","phone","mapPin","calendar","heart","star","camera"]), iconColor:z.string().regex(/^#[0-9a-f]{6}$/i), iconSize:z.number().min(8).max(18) });
+const QRSettingsSchema = z.object({ payloadType:z.enum(["url","vcard","sms","email"]), url:z.string(), contactName:z.string(), contactCompany:z.string(), contactTitle:z.string(), contactPhone:z.string(), contactEmail:z.string(), contactWebsite:z.string(), contactAddress:z.string(), smsPhone:z.string(), smsMessage:z.string(), emailTo:z.string(), emailSubject:z.string(), emailBody:z.string(), foreground:z.string().regex(/^#[0-9a-f]{6}$/i), background:z.string().regex(/^#[0-9a-f]{6}$/i), errorCorrection:z.enum(["M","Q","H"]), icon:z.enum(QR_ICON_IDS), iconColor:z.string().regex(/^#[0-9a-f]{6}$/i), iconSize:z.number().min(8).max(18) });
 const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ rows:z.number().min(5).max(50), columns:z.number().min(5).max(50), seed:z.string().min(1), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:z.enum(["★","▶","●","◆","⌂"]).optional(), endIcon:z.enum(["⚑","★","●","◆","✓"]).optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), qr:QRSettingsSchema.optional() }) });
 const LEGACY_THEME_COLORS = { classroom:"#145c52", ocean:"#146b8c", space:"#5946a8", garden:"#5f772b" } as const;
 const LOCAL_STORAGE_KEY = "puzzle-press:current-project";
@@ -74,7 +74,6 @@ function App() {
     </main>
   </div>;
 }
-const QR_ICON_OPTIONS = [{id:"none",label:"None",Icon:CircleOff},{id:"plane",label:"Airplane",Icon:Plane},{id:"trafficCone",label:"Safety cone",Icon:TrafficCone},{id:"ticketsPlane",label:"Tickets plane",Icon:TicketsPlane},{id:"link",label:"Link",Icon:Link},{id:"globe",label:"Web",Icon:Globe},{id:"mail",label:"Mail",Icon:Mail},{id:"phone",label:"Phone",Icon:Phone},{id:"mapPin",label:"Pin",Icon:MapPin},{id:"calendar",label:"Date",Icon:Calendar},{id:"heart",label:"Heart",Icon:Heart},{id:"star",label:"Star",Icon:Star},{id:"camera",label:"Camera",Icon:Camera}] as const;
 function QRBuilder({value,onChange}:{value:QRSettings;onChange:React.Dispatch<React.SetStateAction<QRSettings>>}){
   const [iconQuery,setIconQuery]=useState("");
   const update=<K extends keyof QRSettings>(key:K,next:QRSettings[K])=>onChange(current=>({...current,[key]:next}));
