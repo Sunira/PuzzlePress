@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AlarmSmoke, Ambulance, Anchor, ArrowsUpFromLine, Backpack, BaggageClaim, Bath, Bike, Binoculars, BookImage, Briefcase, BriefcaseBusiness, BriefcaseConveyorBelt, BriefcaseMedical, Bus, BusFront, CableCar, Calendar, Camera, Car, CarFront, CarTaxiFront, Caravan, Cigarette, CigaretteOff, CircleGauge, CircleOff, CircleParking, CircleParkingOff, Compass, ConciergeBell, Container, DoorClosed, DoorOpen, FireExtinguisher, Forklift, Fuel, Gauge, Globe, Heart, Heater, Hospital, Hotel, Link, Luggage, Mail, MapPin, MapPinCheck, MapPinCheckInside, MapPinHouse, MapPinMinus, MapPinMinusInside, MapPinOff, MapPinPlus, MapPinPlusInside, MapPinX, MapPinXInside, MapPinned, OctagonMinus, ParkingMeter, Phone, Plane, PlaneLanding, PlaneTakeoff, Pyramid, RailSymbol, Receipt, ReceiptCent, ReceiptEuro, ReceiptIndianRupee, ReceiptJapaneseYen, ReceiptPoundSterling, ReceiptRussianRuble, ReceiptSwissFranc, ReceiptText, Sailboat, Shell, Ship, ShipWheel, ShowerHead, SquareM, SquareParking, SquareParkingOff, Star, Tent, TentTree, Ticket, TicketCheck, TicketMinus, TicketPercent, TicketPlus, TicketSlash, TicketX, Tickets, TicketsPlane, TowerControl, Tractor, TrafficCone, TrainFront, TrainFrontTunnel, TrainTrack, TramFront, Truck, Utensils, UtensilsCrossed, Vault, Volleyball, WashingMachine, type LucideIcon } from "lucide-react";
+import { AlarmSmoke, Ambulance, Anchor, ArrowsUpFromLine, Backpack, BaggageClaim, Bath, Bike, Binoculars, BookImage, Briefcase, BriefcaseBusiness, BriefcaseConveyorBelt, BriefcaseMedical, Bus, BusFront, CableCar, Calendar, Camera, Car, CarFront, CarTaxiFront, Caravan, Cigarette, CigaretteOff, CircleGauge, CircleOff, CircleParking, CircleParkingOff, Compass, ConciergeBell, Container, DoorClosed, DoorOpen, FireExtinguisher, Flame, Forklift, Fuel, Gauge, Globe, Heart, Heater, Hospital, Hotel, Link, Luggage, Mail, MapPin, MapPinCheck, MapPinCheckInside, MapPinHouse, MapPinMinus, MapPinMinusInside, MapPinOff, MapPinPlus, MapPinPlusInside, MapPinX, MapPinXInside, MapPinned, OctagonMinus, ParkingMeter, Phone, Plane, PlaneLanding, PlaneTakeoff, Pyramid, RailSymbol, Receipt, ReceiptCent, ReceiptEuro, ReceiptIndianRupee, ReceiptJapaneseYen, ReceiptPoundSterling, ReceiptRussianRuble, ReceiptSwissFranc, ReceiptText, Sailboat, Shell, Ship, ShipWheel, ShowerHead, SquareM, SquareParking, SquareParkingOff, Star, Tent, TentTree, Ticket, TicketCheck, TicketMinus, TicketPercent, TicketPlus, TicketSlash, TicketX, Tickets, TicketsPlane, TowerControl, Tractor, TrafficCone, TrainFront, TrainFrontTunnel, TrainTrack, TramFront, Truck, Utensils, UtensilsCrossed, Vault, Volleyball, WashingMachine, type LucideIcon } from "lucide-react";
 import type { QRIcon } from "@puzzle-press/puzzle-engine";
 
 export const QR_ICON_OPTIONS = [
@@ -112,6 +112,7 @@ export const QR_ICON_OPTIONS = [
   { id: "heart", label: "Heart", Icon: Heart },
   { id: "star", label: "Star", Icon: Star },
   { id: "camera", label: "Camera", Icon: Camera },
+  { id: "flame", label: "Flame", Icon: Flame },
 ] as const satisfies readonly { id: QRIcon; label: string; Icon: LucideIcon }[];
 
 const qrIconMap = Object.fromEntries(QR_ICON_OPTIONS.filter(option => option.id !== "none").map(option => [option.id, option.Icon])) as Record<Exclude<QRIcon, "none">, LucideIcon>;
@@ -120,4 +121,3 @@ export function renderQrIcon(icon: QRIcon, x: number, y: number, size: number, c
   if (icon === "none") return "";
   return renderToStaticMarkup(createElement(qrIconMap[icon], { x, y, width: size, height: size, color, strokeWidth: 2.4, "aria-hidden": true }));
 }
-
