@@ -84,6 +84,16 @@
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 5px;
+  margin-top: 8px;
+}
+
+.qr-icon-search {
+  margin-top: 6px;
+}
+
+.qr-icon-empty {
+  display: block;
+  margin-top: 6px;
 }
 
 .qr-icon-grid button {

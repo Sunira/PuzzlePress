@@ -12,7 +12,7 @@ export type Walls = { top: boolean; right: boolean; bottom: boolean; left: boole
 export type MazeCell = { row: number; column: number; walls: Walls };
 export type MazeResult = { type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
 export type QRPayloadType = "url" | "vcard" | "sms" | "email";
-export type QRIcon = "none" | "link" | "globe" | "mail" | "phone" | "mapPin" | "calendar" | "heart" | "star" | "camera";
+export type QRIcon = "none" | "plane" | "trafficCone" | "ticketsPlane" | "link" | "globe" | "mail" | "phone" | "mapPin" | "calendar" | "heart" | "star" | "camera";
 export type QRCodeOptions = {
   payloadType: QRPayloadType; url: string; contactName: string; contactCompany: string; contactTitle: string; contactPhone: string; contactEmail: string; contactWebsite: string; contactAddress: string;
   smsPhone: string; smsMessage: string; emailTo: string; emailSubject: string; emailBody: string;

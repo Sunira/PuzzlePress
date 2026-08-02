@@ -11,5 +11,6 @@ describe("maze", () => {
 describe("QR codes", () => {
   const options: QRCodeOptions = { payloadType:"url", url:"https://sunira.dev/puzzles", contactName:"", contactCompany:"", contactTitle:"", contactPhone:"", contactEmail:"", contactWebsite:"", contactAddress:"", smsPhone:"", smsMessage:"", emailTo:"", emailSubject:"", emailBody:"", foreground:"#111827", background:"#ffffff", errorCorrection:"H", icon:"link", iconColor:"#111827", iconSize:14 };
   it("creates a deterministic, validated QR matrix", () => { const first = generateQRCode(options); expect(first).toEqual(generateQRCode(options)); expect(first.modules).toHaveLength(first.moduleCount); expect(validateQRCode(first).valid).toBe(true); });
+  it("supports the airplane center icon", () => expect(validateQRCode(generateQRCode({...options,icon:"plane"})).valid).toBe(true));
   it("encodes vCards and rejects unsafe icon settings", () => { expect(buildQRCodePayload({...options,payloadType:"vcard",contactName:"Taylor Morgan",contactEmail:"taylor@example.com",url:""})).toContain("BEGIN:VCARD"); expect(()=>generateQRCode({...options,errorCorrection:"Q"})).toThrow("Central icons require high error correction"); });
 });
