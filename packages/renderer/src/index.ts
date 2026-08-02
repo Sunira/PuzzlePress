@@ -52,7 +52,7 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     const path = options.answerKey ? `<polyline points="${puzzle.solution.map(p=>`${gx+(p.column+.5)*cell},${bodyTop+(p.row+.5)*cell}`).join(" ")}" fill="none" stroke="${color.accent}" stroke-width="${Math.max(3,cell*.25)}" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>` : "";
     const walls = puzzle.cells.flatMap(row=>row.flatMap(cellData=>{ const cx=gx+cellData.column*cell, cy=bodyTop+cellData.row*cell, w=cellData.walls; return [w.top&&`<line x1="${cx}" y1="${cy}" x2="${cx+cell}" y2="${cy}"/>`,w.right&&`<line x1="${cx+cell}" y1="${cy}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.bottom&&`<line x1="${cx}" y1="${cy+cell}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.left&&`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+cell}"/>`].filter(Boolean); })).join("");
     const markerSize = 24, startX = gx+(puzzle.start.column+.5)*cell-markerSize/2, finishX = gx+(puzzle.finish.column+.5)*cell-markerSize/2;
-    const startMarker = renderQrIcon(options.startIcon || "star", startX, bodyTop-markerSize-7, markerSize, color.accent);
+    const startMarker = renderQrIcon(options.startIcon || "star", startX, bodyTop-markerSize-13, markerSize, color.accent);
     const finishMarker = renderQrIcon(options.endIcon || "mapPinCheck", finishX, bodyTop+gridH+7, markerSize, color.accent);
     puzzleSvg = `${path}<g stroke="${color.ink}" stroke-width="${Math.max(1.5,cell*.1)}" stroke-linecap="square">${walls}</g><g aria-label="Start">${startMarker}</g><g aria-label="Finish">${finishMarker}</g>`;
   }
