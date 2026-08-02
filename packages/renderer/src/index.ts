@@ -1,4 +1,7 @@
-import type { MazeResult, WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Calendar, Camera, Globe, Heart, Link, Mail, MapPin, Phone, Star } from "lucide-react";
+import type { MazeResult, QRCodeResult, WordSearchResult, QRIcon } from "@puzzle-press/puzzle-engine";
 export type WorksheetOptions = { title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: string; endIcon?: string; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const palettes: Record<string, { accent: string; pale: string; ink: string }> = {
@@ -26,12 +29,24 @@ function wrapWordList(words: string[], maxCharacters = 64) {
   if (current) rows.push(current);
   return rows;
 }
-export function renderWorksheet(puzzle: WordSearchResult | MazeResult, options: WorksheetOptions) {
+const qrIcons = { link: Link, globe: Globe, mail: Mail, phone: Phone, mapPin: MapPin, calendar: Calendar, heart: Heart, star: Star, camera: Camera };
+function renderQrIcon(icon: QRIcon, x: number, y: number, size: number, color: string) {
+  if (icon === "none") return "";
+  return renderToStaticMarkup(createElement(qrIcons[icon], { x, y, width: size, height: size, color, strokeWidth: 2.4, "aria-hidden": true }));
+}
+export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeResult, options: WorksheetOptions) {
   const width = options.pageSize === "a4" ? 794 : 816, height = options.pageSize === "a4" ? 1123 : 1056;
   const color = options.highContrast ? { accent: "#000", pale: "#fff", ink: "#000" } : options.accentColor ? customPalette(options.accentColor) : palettes[options.theme || "classroom"] || palettes.classroom;
   const bodyTop = 186, boxSize = Math.min(620, height - 340), x = (width - boxSize) / 2;
   let puzzleSvg = "", footer = "";
-  if (puzzle.type === "wordSearch") {
+  if (puzzle.type === "qrCode") {
+    const quietZone = 4, qrSize = Math.min(560, height - 360), moduleSize = qrSize / (puzzle.moduleCount + quietZone * 2), qx = (width - qrSize) / 2, qy = bodyTop;
+    const modules = puzzle.modules.flatMap((row, rowIndex) => row.map((dark, columnIndex) => dark ? `<rect x="${qx+(columnIndex+quietZone)*moduleSize}" y="${qy+(rowIndex+quietZone)*moduleSize}" width="${moduleSize+.15}" height="${moduleSize+.15}"/>` : "")).join("");
+    const iconSize = qrSize * (puzzle.options.iconSize / 100), iconX = qx + (qrSize - iconSize) / 2, iconY = qy + (qrSize - iconSize) / 2;
+    const icon = puzzle.options.icon === "none" ? "" : `<rect x="${iconX}" y="${iconY}" width="${iconSize}" height="${iconSize}" rx="${iconSize*.18}" fill="${puzzle.options.background}"/>${renderQrIcon(puzzle.options.icon, iconX+iconSize*.21, iconY+iconSize*.21, iconSize*.58, puzzle.options.iconColor)}`;
+    puzzleSvg = `<rect x="${qx}" y="${qy}" width="${qrSize}" height="${qrSize}" fill="${puzzle.options.background}"/><g fill="${puzzle.options.foreground}" shape-rendering="crispEdges">${modules}</g>${icon}`;
+    footer = `<text x="${width/2}" y="${qy+qrSize+35}" text-anchor="middle" font-size="13" fill="${color.ink}" letter-spacing="1">SCAN TO OPEN</text>`;
+  } else if (puzzle.type === "wordSearch") {
     const cell = boxSize / Math.max(puzzle.grid.length, puzzle.grid[0].length), gridW = cell * puzzle.grid[0].length, gridH = cell * puzzle.grid.length, gx = (width - gridW) / 2;
     const highlights = options.answerKey ? puzzle.placements.map(p => { const a = p.cells[0], b = p.cells[p.cells.length - 1]; return `<line x1="${gx+(a.column+.5)*cell}" y1="${bodyTop+(a.row+.5)*cell}" x2="${gx+(b.column+.5)*cell}" y2="${bodyTop+(b.row+.5)*cell}" stroke="${color.accent}" stroke-width="${cell*.55}" stroke-linecap="round" opacity=".25"/>`; }).join("") : "";
     const letters = puzzle.grid.flatMap((row,r)=>row.map((letter,c)=>`<text x="${gx+(c+.5)*cell}" y="${bodyTop+(r+.67)*cell}" text-anchor="middle" font-size="${cell*.5}" font-weight="600">${letter}</text>`)).join("");

@@ -3,7 +3,19 @@
   "version": "0.1.0",
   "type": "module",
   "exports": "./src/index.ts",
-  "scripts": { "lint": "tsc --noEmit", "typecheck": "tsc --noEmit" },
-  "dependencies": { "@puzzle-press/puzzle-engine": "workspace:*" },
-  "devDependencies": { "typescript": "^5.7.3" }
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@puzzle-press/puzzle-engine": "workspace:*",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^5.7.3"
+  }
 }

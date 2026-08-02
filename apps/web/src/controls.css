@@ -56,3 +56,69 @@
 .seed-control button svg {
   width: 14px;
 }
+
+.three-way {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.three-way button {
+  font-size: 11px;
+}
+
+.qr-builder {
+  margin-top: 22px;
+}
+
+.qr-builder > section {
+  border-top: 1px solid #dddcd4;
+  margin-top: 20px;
+  padding-top: 18px;
+}
+
+.qr-builder label > span {
+  color: #78827f;
+  font-weight: 500;
+}
+
+.qr-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+.qr-icon-grid button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  border: 1px solid #d1d8d5;
+  border-radius: 7px;
+  background: #fff;
+  color: #50615c;
+  padding: 6px 2px 5px;
+  font-size: 8px;
+}
+
+.qr-icon-grid button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.qr-icon-grid button.active {
+  border-color: #155f55;
+  background: #e8f4ef;
+  color: #155f55;
+}
+
+.settings-panel .qr-builder input[type="range"] {
+  padding: 0;
+  accent-color: #155f55;
+}
+
+.qr-note {
+  display: block;
+  margin-top: -4px;
+  color: #687772;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+}

@@ -1,3 +1,5 @@
+import * as QRCode from "qrcode";
+
 export type Direction = "horizontal" | "vertical" | "diagonalDown" | "diagonalUp";
 export type Point = { row: number; column: number };
 export type WordPlacement = { word: string; start: Point; end: Point; cells: Point[] };
@@ -9,6 +11,14 @@ export type WordSearchResult = { type: "wordSearch"; grid: string[][]; placement
 export type Walls = { top: boolean; right: boolean; bottom: boolean; left: boolean };
 export type MazeCell = { row: number; column: number; walls: Walls };
 export type MazeResult = { type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
+export type QRPayloadType = "url" | "vcard" | "sms" | "email";
+export type QRIcon = "none" | "link" | "globe" | "mail" | "phone" | "mapPin" | "calendar" | "heart" | "star" | "camera";
+export type QRCodeOptions = {
+  payloadType: QRPayloadType; url: string; contactName: string; contactCompany: string; contactTitle: string; contactPhone: string; contactEmail: string; contactWebsite: string; contactAddress: string;
+  smsPhone: string; smsMessage: string; emailTo: string; emailSubject: string; emailBody: string;
+  foreground: string; background: string; errorCorrection: "M" | "Q" | "H"; icon: QRIcon; iconColor: string; iconSize: number;
+};
+export type QRCodeResult = { type: "qrCode"; payload: string; modules: boolean[][]; version: number; moduleCount: number; options: QRCodeOptions };
 export type ValidationReport = { valid: boolean; items: { label: string; value: string; ok: boolean }[] };
 
 export class SeededRandom {
@@ -141,4 +151,60 @@ export function validateMaze(maze: MazeResult): ValidationReport {
     { label: "Unique solution", value: passages === rows * columns - 1 && maze.solution.length ? "Yes" : "No", ok: passages === rows * columns - 1 && maze.solution.length > 0 }
   ];
   return { valid: items.every(i => i.ok), items };
+}
+
+const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+const escapeVCard = (value: string) => value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+export function buildQRCodePayload(options: QRCodeOptions) {
+  if (options.payloadType === "url") {
+    try {
+      const url = new URL(options.url.trim());
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error();
+      return url.toString();
+    } catch { throw new Error("Enter a complete website URL beginning with https:// or http://."); }
+  }
+  if (options.payloadType === "vcard") {
+    if (!options.contactName.trim()) throw new Error("Add a contact name for the vCard.");
+    if (![options.contactPhone, options.contactEmail, options.contactWebsite].some(value => value.trim())) throw new Error("Add a phone number, email address, or website for the vCard.");
+    if (options.contactEmail.trim() && !isEmail(options.contactEmail.trim())) throw new Error("Enter a valid contact email address.");
+    const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${escapeVCard(options.contactName)}`, options.contactCompany.trim() && `ORG:${escapeVCard(options.contactCompany)}`, options.contactTitle.trim() && `TITLE:${escapeVCard(options.contactTitle)}`, options.contactPhone.trim() && `TEL:${escapeVCard(options.contactPhone)}`, options.contactEmail.trim() && `EMAIL:${escapeVCard(options.contactEmail)}`, options.contactWebsite.trim() && `URL:${escapeVCard(options.contactWebsite)}`, options.contactAddress.trim() && `ADR:;;${escapeVCard(options.contactAddress)};;;;`, "END:VCARD"].filter(Boolean);
+    return lines.join("\r\n");
+  }
+  if (options.payloadType === "sms") {
+    if (!options.smsPhone.trim() || !options.smsMessage.trim()) throw new Error("Add a recipient phone number and message.");
+    return `sms:${options.smsPhone.trim()}?body=${encodeURIComponent(options.smsMessage)}`;
+  }
+  if (!isEmail(options.emailTo.trim())) throw new Error("Enter a valid email recipient.");
+  if (!options.emailSubject.trim() && !options.emailBody.trim()) throw new Error("Add an email subject or message.");
+  const query = new URLSearchParams();
+  if (options.emailSubject.trim()) query.set("subject", options.emailSubject);
+  if (options.emailBody.trim()) query.set("body", options.emailBody);
+  return `mailto:${options.emailTo.trim()}?${query.toString()}`;
+}
+
+export function generateQRCode(options: QRCodeOptions): QRCodeResult {
+  if (!isHexColor(options.foreground) || !isHexColor(options.background) || !isHexColor(options.iconColor)) throw new Error("QR colors must use valid six-digit hex values.");
+  if (options.foreground.toLowerCase() === options.background.toLowerCase()) throw new Error("Choose different foreground and background colors for a scannable QR code.");
+  if (options.iconSize < 8 || options.iconSize > 18) throw new Error("Icon size must be between 8% and 18%.");
+  if (options.icon !== "none" && options.errorCorrection !== "H") throw new Error("Central icons require high error correction.");
+  const payload = buildQRCodePayload(options);
+  const code = QRCode.create(payload, { errorCorrectionLevel: options.errorCorrection });
+  const modules = Array.from({ length: code.modules.size }, (_, row) => Array.from({ length: code.modules.size }, (_, column) => Boolean(code.modules.get(row, column))));
+  return { type: "qrCode", payload, modules, version: code.version, moduleCount: code.modules.size, options };
+}
+
+export function validateQRCode(qr: QRCodeResult): ValidationReport {
+  const square = qr.modules.length > 0 && qr.modules.every(row => row.length === qr.modules.length);
+  const contrast = qr.options.foreground.toLowerCase() !== qr.options.background.toLowerCase();
+  const iconSafe = qr.options.icon === "none" || (qr.options.errorCorrection === "H" && qr.options.iconSize <= 18);
+  const items = [
+    { label: "QR format", value: qr.options.payloadType === "vcard" ? "vCard contact" : qr.options.payloadType === "sms" ? "Text message" : qr.options.payloadType === "email" ? "Email" : "Website URL", ok: qr.payload.length > 0 },
+    { label: "QR version", value: `Version ${qr.version} (${qr.moduleCount} × ${qr.moduleCount})`, ok: square },
+    { label: "Color contrast", value: contrast ? "Verified" : "Too similar", ok: contrast },
+    { label: "Central icon", value: qr.options.icon === "none" ? "None" : `${qr.options.iconSize}% with high correction`, ok: iconSafe },
+    { label: "Quiet zone", value: "4 modules reserved", ok: true }
+  ];
+  return { valid: items.every(item => item.ok), items };
 }

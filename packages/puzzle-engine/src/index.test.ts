@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateMaze, generateWordSearch, validateMaze, validateWordSearch, type WordSearchOptions } from ".";
+import { buildQRCodePayload, generateMaze, generateQRCode, generateWordSearch, validateMaze, validateQRCode, validateWordSearch, type QRCodeOptions, type WordSearchOptions } from ".";
 const words = ["PLANET", "ORBIT", "COMET", "ROCKET", "GALAXY", "MOON"];
 describe("word search", () => {
   it("is deterministic and valid", () => { const options: WordSearchOptions = { rows: 20, columns: 20, words, directions: ["horizontal", "vertical", "diagonalDown", "diagonalUp"], allowOverlap: true, allowReverse: true, seed: "atlas" }; const a = generateWordSearch(options); expect(a).toEqual(generateWordSearch(options)); expect(validateWordSearch(a).valid).toBe(true); });
@@ -7,4 +7,9 @@ describe("word search", () => {
 });
 describe("maze", () => {
   it("is deterministic, connected and perfect", () => { const a = generateMaze(25, 25, "atlas"); expect(a).toEqual(generateMaze(25, 25, "atlas")); expect(validateMaze(a).valid).toBe(true); });
+});
+describe("QR codes", () => {
+  const options: QRCodeOptions = { payloadType:"url", url:"https://sunira.dev/puzzles", contactName:"", contactCompany:"", contactTitle:"", contactPhone:"", contactEmail:"", contactWebsite:"", contactAddress:"", smsPhone:"", smsMessage:"", emailTo:"", emailSubject:"", emailBody:"", foreground:"#111827", background:"#ffffff", errorCorrection:"H", icon:"link", iconColor:"#111827", iconSize:14 };
+  it("creates a deterministic, validated QR matrix", () => { const first = generateQRCode(options); expect(first).toEqual(generateQRCode(options)); expect(first.modules).toHaveLength(first.moduleCount); expect(validateQRCode(first).valid).toBe(true); });
+  it("encodes vCards and rejects unsafe icon settings", () => { expect(buildQRCodePayload({...options,payloadType:"vcard",contactName:"Taylor Morgan",contactEmail:"taylor@example.com",url:""})).toContain("BEGIN:VCARD"); expect(()=>generateQRCode({...options,errorCorrection:"Q"})).toThrow("Central icons require high error correction"); });
 });

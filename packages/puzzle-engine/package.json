@@ -8,5 +8,12 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "vitest": "^3.0.5", "typescript": "^5.7.3" }
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
 }
