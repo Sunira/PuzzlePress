@@ -34,9 +34,8 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult, options: 
   if (puzzle.type === "wordSearch") {
     const cell = boxSize / Math.max(puzzle.grid.length, puzzle.grid[0].length), gridW = cell * puzzle.grid[0].length, gridH = cell * puzzle.grid.length, gx = (width - gridW) / 2;
     const highlights = options.answerKey ? puzzle.placements.map(p => { const a = p.cells[0], b = p.cells[p.cells.length - 1]; return `<line x1="${gx+(a.column+.5)*cell}" y1="${bodyTop+(a.row+.5)*cell}" x2="${gx+(b.column+.5)*cell}" y2="${bodyTop+(b.row+.5)*cell}" stroke="${color.accent}" stroke-width="${cell*.55}" stroke-linecap="round" opacity=".25"/>`; }).join("") : "";
-    const gridLines = Array.from({length:puzzle.grid.length+1},(_,i)=>`<line x1="${gx}" y1="${bodyTop+i*cell}" x2="${gx+gridW}" y2="${bodyTop+i*cell}"/>`).join("") + Array.from({length:puzzle.grid[0].length+1},(_,i)=>`<line x1="${gx+i*cell}" y1="${bodyTop}" x2="${gx+i*cell}" y2="${bodyTop+gridH}"/>`).join("");
     const letters = puzzle.grid.flatMap((row,r)=>row.map((letter,c)=>`<text x="${gx+(c+.5)*cell}" y="${bodyTop+(r+.67)*cell}" text-anchor="middle" font-size="${cell*.5}" font-weight="600">${letter}</text>`)).join("");
-    puzzleSvg = `${highlights}<g stroke="${color.ink}" stroke-width=".7" fill="none">${gridLines}</g><g fill="${color.ink}" font-family="Arial,sans-serif">${letters}</g>`;
+    puzzleSvg = `${highlights}<g fill="${color.ink}" font-family="Arial,sans-serif">${letters}</g>`;
     const wordRows = wrapWordList(puzzle.requestedWords);
     footer = `<text x="${width/2}" y="${bodyTop+gridH+42}" text-anchor="middle" font-size="15" fill="${color.ink}" letter-spacing="1.4">${wordRows.map((row, index) => `<tspan x="${width/2}" dy="${index === 0 ? 0 : 24}">${row}</tspan>`).join("")}</text>`;
   } else {
