@@ -170,7 +170,8 @@ export function buildQRCodePayload(options: QRCodeOptions) {
     if (!options.contactName.trim()) throw new Error("Add a contact name for the vCard.");
     if (![options.contactPhone, options.contactEmail, options.contactWebsite].some(value => value.trim())) throw new Error("Add a phone number, email address, or website for the vCard.");
     if (options.contactEmail.trim() && !isEmail(options.contactEmail.trim())) throw new Error("Enter a valid contact email address.");
-    const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${escapeVCard(options.contactName)}`, options.contactCompany.trim() && `ORG:${escapeVCard(options.contactCompany)}`, options.contactTitle.trim() && `TITLE:${escapeVCard(options.contactTitle)}`, options.contactPhone.trim() && `TEL:${escapeVCard(options.contactPhone)}`, options.contactEmail.trim() && `EMAIL:${escapeVCard(options.contactEmail)}`, options.contactWebsite.trim() && `URL:${escapeVCard(options.contactWebsite)}`, options.contactAddress.trim() && `ADR:;;${escapeVCard(options.contactAddress)};;;;`, "END:VCARD"].filter(Boolean);
+    const contactName = escapeVCard(options.contactName.trim());
+    const lines = ["BEGIN:VCARD", "VERSION:3.0", `FN:${contactName}`, `N:;${contactName};;;`, options.contactCompany.trim() && `ORG:${escapeVCard(options.contactCompany)}`, options.contactTitle.trim() && `TITLE:${escapeVCard(options.contactTitle)}`, options.contactPhone.trim() && `TEL:${escapeVCard(options.contactPhone)}`, options.contactEmail.trim() && `EMAIL:${escapeVCard(options.contactEmail)}`, options.contactWebsite.trim() && `URL:${escapeVCard(options.contactWebsite)}`, options.contactAddress.trim() && `ADR:;;${escapeVCard(options.contactAddress)};;;;`, "END:VCARD"].filter(Boolean);
     return lines.join("\r\n");
   }
   if (options.payloadType === "sms") {
