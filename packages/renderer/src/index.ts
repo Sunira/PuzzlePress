@@ -1,7 +1,7 @@
 import type { MazeResult, QRCodeResult, WordSearchResult, QRIcon } from "@puzzle-press/puzzle-engine";
 import { renderQrIcon } from "./qr-icons";
 export { QR_ICON_OPTIONS } from "./qr-icons";
-export type WorksheetOptions = { title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean };
+export type WorksheetOptions = { title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean; puzzleOnly?: boolean };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const palettes: Record<string, { accent: string; pale: string; ink: string }> = {
   classroom: { accent: "#145c52", pale: "#e8f4ef", ink: "#17332f" }, ocean: { accent: "#146b8c", pale: "#e5f4f7", ink: "#17344a" },
@@ -31,7 +31,7 @@ function wrapWordList(words: string[], maxCharacters = 64) {
 export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeResult, options: WorksheetOptions) {
   const width = options.pageSize === "a4" ? 794 : 816, height = options.pageSize === "a4" ? 1123 : 1056;
   const color = options.highContrast ? { accent: "#000", pale: "#fff", ink: "#000" } : options.accentColor ? customPalette(options.accentColor) : palettes[options.theme || "classroom"] || palettes.classroom;
-  const bodyTop = 186, boxSize = Math.min(620, height - 340), x = (width - boxSize) / 2;
+  const bodyTop = options.puzzleOnly ? 72 : 186, boxSize = Math.min(options.puzzleOnly ? 680 : 620, height - (options.puzzleOnly ? 220 : 340)), x = (width - boxSize) / 2;
   let puzzleSvg = "", footer = "";
   if (puzzle.type === "qrCode") {
     const quietZone = 4, qrSize = Math.min(560, height - 360), moduleSize = qrSize / (puzzle.moduleCount + quietZone * 2), qx = (width - qrSize) / 2, qy = bodyTop;
@@ -56,5 +56,7 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     const finishMarker = renderQrIcon(options.endIcon || "mapPinCheck", finishX, bodyTop+gridH+7, markerSize, color.accent);
     puzzleSvg = `${path}<g stroke="${color.ink}" stroke-width="${Math.max(1.5,cell*.1)}" stroke-linecap="square">${walls}</g><g aria-label="Start">${startMarker}</g><g aria-label="Finish">${finishMarker}</g>`;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${options.answerKey?"Answer key":"Student worksheet"}"><rect width="100%" height="100%" fill="white"/><rect x="28" y="28" width="${width-56}" height="${height-56}" rx="18" fill="none" stroke="${color.accent}" stroke-width="3"/><rect x="48" y="46" width="${width-96}" height="112" rx="14" fill="${color.pale}"/><text x="${width/2}" y="91" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="${color.ink}">${esc(options.title || "Puzzle Time")}</text><text x="${width/2}" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="${color.ink}">${esc(options.instructions)}</text>${puzzleSvg}${footer}<text x="${width/2}" y="${height-42}" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="${color.ink}" opacity=".65">${options.answerKey ? "ANSWER KEY • " : ""}Made with Puzzle Press</text></svg>`;
+  const pageChrome = options.puzzleOnly ? "" : `<rect x="28" y="28" width="${width-56}" height="${height-56}" rx="18" fill="none" stroke="${color.accent}" stroke-width="3"/><rect x="48" y="46" width="${width-96}" height="112" rx="14" fill="${color.pale}"/><text x="${width/2}" y="91" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="${color.ink}">${esc(options.title || "Puzzle Time")}</text><text x="${width/2}" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="${color.ink}">${esc(options.instructions)}</text>`;
+  const branding = options.puzzleOnly ? "" : `<text x="${width/2}" y="${height-42}" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="${color.ink}" opacity=".65">${options.answerKey ? "ANSWER KEY • " : ""}Made with Puzzle Press</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${options.answerKey?"Answer key":"Student worksheet"}"><rect width="100%" height="100%" fill="white"/>${pageChrome}${puzzleSvg}${footer}${branding}</svg>`;
 }
