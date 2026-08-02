@@ -157,6 +157,7 @@ export function validateMaze(maze: MazeResult): ValidationReport {
 const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 const escapeVCard = (value: string) => value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const encodeMailtoValue = (value: string) => encodeURIComponent(value.replace(/\r\n?|\n/g, "\r\n"));
 
 export function buildQRCodePayload(options: QRCodeOptions) {
   if (options.payloadType === "url") {
@@ -180,10 +181,10 @@ export function buildQRCodePayload(options: QRCodeOptions) {
   }
   if (!isEmail(options.emailTo.trim())) throw new Error("Enter a valid email recipient.");
   if (!options.emailSubject.trim() && !options.emailBody.trim()) throw new Error("Add an email subject or message.");
-  const query = new URLSearchParams();
-  if (options.emailSubject.trim()) query.set("subject", options.emailSubject);
-  if (options.emailBody.trim()) query.set("body", options.emailBody);
-  return `mailto:${options.emailTo.trim()}?${query.toString()}`;
+  const fields: string[] = [];
+  if (options.emailSubject.trim()) fields.push(`subject=${encodeMailtoValue(options.emailSubject)}`);
+  if (options.emailBody.trim()) fields.push(`body=${encodeMailtoValue(options.emailBody)}`);
+  return `mailto:${options.emailTo.trim()}?${fields.join("&")}`;
 }
 
 export function generateQRCode(options: QRCodeOptions): QRCodeResult {

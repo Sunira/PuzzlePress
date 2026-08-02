@@ -13,5 +13,6 @@ describe("QR codes", () => {
   it("creates a deterministic, validated QR matrix", () => { const first = generateQRCode(options); expect(first).toEqual(generateQRCode(options)); expect(first.modules).toHaveLength(first.moduleCount); expect(validateQRCode(first).valid).toBe(true); });
   it("supports the airplane center icon", () => expect(validateQRCode(generateQRCode({...options,icon:"plane"})).valid).toBe(true));
   it("encodes required vCard name and organization fields", () => { const payload=buildQRCodePayload({...options,payloadType:"vcard",contactName:"Taylor Morgan",contactCompany:"Morgan Studio",contactTitle:"Designer",contactEmail:"taylor@example.com",url:""}); expect(payload).toContain("FN:Taylor Morgan\r\nN:;Taylor Morgan;;;\r\nORG:Morgan Studio\r\nTITLE:Designer"); });
+  it("uses RFC 6068 encoding for email subjects and bodies", () => { const payload=buildQRCodePayload({...options,payloadType:"email",emailTo:"hello@example.com",emailSubject:"Hello there",emailBody:"First line\nSecond line + more"}); expect(payload).toBe("mailto:hello@example.com?subject=Hello%20there&body=First%20line%0D%0ASecond%20line%20%2B%20more"); expect(payload).not.toContain("+"); });
   it("rejects unsafe icon settings", () => expect(()=>generateQRCode({...options,errorCorrection:"Q"})).toThrow("Central icons require high error correction"));
 });
