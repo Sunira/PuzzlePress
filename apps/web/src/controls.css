@@ -80,45 +80,6 @@
   font-weight: 500;
 }
 
-.qr-icon-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 5px;
-  margin-top: 8px;
-}
-
-.qr-icon-search {
-  margin-top: 6px;
-}
-
-.qr-icon-empty {
-  display: block;
-  margin-top: 6px;
-}
-
-.qr-icon-grid button {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  border: 1px solid #d1d8d5;
-  border-radius: 7px;
-  background: #fff;
-  color: #50615c;
-  padding: 6px 2px 5px;
-  font-size: 8px;
-}
-
-.qr-icon-grid button svg {
-  width: 16px;
-  height: 16px;
-}
-
-.qr-icon-grid button.active {
-  border-color: #155f55;
-  background: #e8f4ef;
-  color: #155f55;
-}
-
 .settings-panel .qr-builder input[type="range"] {
   padding: 0;
   accent-color: #155f55;
@@ -133,14 +94,14 @@
   line-height: 1.4;
 }
 
-.maze-icon-select {
+.lucide-icon-select {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
   gap: 6px;
   align-items: center;
 }
 
-.maze-icon-preview {
+.lucide-icon-preview {
   display: grid;
   place-items: center;
   width: 38px;
@@ -151,7 +112,7 @@
   color: #155f55;
 }
 
-.maze-icon-preview svg {
+.lucide-icon-preview svg {
   width: 19px;
   height: 19px;
 }
