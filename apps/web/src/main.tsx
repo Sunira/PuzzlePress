@@ -16,15 +16,33 @@ const DEFAULT_WORDS = "PLANET\nORBIT\nCOMET\nROCKET\nGALAXY\nMOON\nSTAR\nNEBULA\
 const randomSeed = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze"]), settings:z.object({ rows:z.number().min(5).max(50), columns:z.number().min(5).max(50), seed:z.string().min(1), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:z.enum(["★","▶","●","◆","⌂"]).optional(), endIcon:z.enum(["⚑","★","●","◆","✓"]).optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean() }) });
 const LEGACY_THEME_COLORS = { classroom:"#145c52", ocean:"#146b8c", space:"#5946a8", garden:"#5f772b" } as const;
+const LOCAL_STORAGE_KEY = "puzzle-press:current-project";
+const LocalProjectSchema = ProjectSchema.extend({ preview: z.enum(["puzzle","answer","validation"]).optional() });
+type WorkspaceSnapshot = { kind: Kind; rows: number; columns: number; seed: string; difficulty: "easy"|"medium"|"hard"; words: string; title: string; instructions: string; accentColor: string; startIcon: string; endIcon: string; pageSize: "letter"|"a4"; highContrast: boolean; preview: Preview };
+const DEFAULT_WORKSPACE: WorkspaceSnapshot = { kind:"wordSearch", rows:20, columns:20, seed:"cosmic-42", difficulty:"medium", words:DEFAULT_WORDS, title:"Cosmic Word Quest", instructions:"Find every hidden word in the grid below.", accentColor:"#5946a8", startIcon:"★", endIcon:"⚑", pageSize:"letter", highContrast:false, preview:"puzzle" };
+function loadWorkspace(): WorkspaceSnapshot {
+  if (typeof window === "undefined") return { ...DEFAULT_WORKSPACE };
+  try {
+    const stored = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (!stored) return { ...DEFAULT_WORKSPACE };
+    const project = LocalProjectSchema.parse(JSON.parse(stored));
+    const settings = project.settings;
+    return { kind:project.kind, rows:settings.rows, columns:settings.columns, seed:settings.seed, difficulty:settings.difficulty, words:settings.words, title:settings.title, instructions:settings.instructions, accentColor:settings.accentColor || LEGACY_THEME_COLORS[settings.theme || "classroom"], startIcon:settings.startIcon || "★", endIcon:settings.endIcon || "⚑", pageSize:settings.pageSize, highContrast:settings.highContrast, preview:project.preview || "puzzle" };
+  } catch {
+    return { ...DEFAULT_WORKSPACE };
+  }
+}
 
 function App() {
-  const [kind,setKind]=useState<Kind>("wordSearch"), [rows,setRows]=useState(20), [columns,setColumns]=useState(20), [seed,setSeed]=useState("cosmic-42"), [difficulty,setDifficulty]=useState<"easy"|"medium"|"hard">("medium");
-  const [words,setWords]=useState(DEFAULT_WORDS), [title,setTitle]=useState("Cosmic Word Quest"), [instructions,setInstructions]=useState("Find every hidden word in the grid below."), [accentColor,setAccentColor]=useState("#5946a8"), [startIcon,setStartIcon]=useState("★"), [endIcon,setEndIcon]=useState("⚑"), [pageSize,setPageSize]=useState<"letter"|"a4">("letter"), [highContrast,setHighContrast]=useState(false);
-  const [puzzle,setPuzzle]=useState<Puzzle|null>(null), [report,setReport]=useState<ValidationReport|null>(null), [preview,setPreview]=useState<Preview>("puzzle"), [error,setError]=useState(""), [busy,setBusy]=useState(false);
+  const [initialWorkspace] = useState(loadWorkspace);
+  const [kind,setKind]=useState<Kind>(initialWorkspace.kind), [rows,setRows]=useState(initialWorkspace.rows), [columns,setColumns]=useState(initialWorkspace.columns), [seed,setSeed]=useState(initialWorkspace.seed), [difficulty,setDifficulty]=useState<"easy"|"medium"|"hard">(initialWorkspace.difficulty);
+  const [words,setWords]=useState(initialWorkspace.words), [title,setTitle]=useState(initialWorkspace.title), [instructions,setInstructions]=useState(initialWorkspace.instructions), [accentColor,setAccentColor]=useState(initialWorkspace.accentColor), [startIcon,setStartIcon]=useState(initialWorkspace.startIcon), [endIcon,setEndIcon]=useState(initialWorkspace.endIcon), [pageSize,setPageSize]=useState<"letter"|"a4">(initialWorkspace.pageSize), [highContrast,setHighContrast]=useState(initialWorkspace.highContrast);
+  const [puzzle,setPuzzle]=useState<Puzzle|null>(null), [report,setReport]=useState<ValidationReport|null>(null), [preview,setPreview]=useState<Preview>(initialWorkspace.preview), [error,setError]=useState(""), [busy,setBusy]=useState(false);
   const fileRef=useRef<HTMLInputElement>(null);
-  const settings={rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast};
+  const settings=useMemo(()=>({rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast}),[rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast]);
   const generate=()=>{setBusy(true);setError("");requestAnimationFrame(()=>{try{let next:Puzzle;if(kind==="wordSearch"){const directions = difficulty==="easy"?["horizontal","vertical"] as const:["horizontal","vertical","diagonalDown","diagonalUp"] as const;next=generateWordSearch({rows,columns,words:words.split(/\n|,/),directions:[...directions],allowOverlap:difficulty!=="easy",allowReverse:difficulty==="hard",seed});}else next=generateMaze(rows,columns,seed);setPuzzle(next);setReport(next.type==="maze"?validateMaze(next):validateWordSearch(next));}catch(e){setPuzzle(null);setReport(null);setError(e instanceof Error?e.message:"Generation failed.");}finally{setBusy(false);}});};
   useEffect(()=>{generate();},[]);
+  useEffect(()=>{try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
   const svg=useMemo(()=>puzzle?renderWorksheet(puzzle,{title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast}):"",[puzzle,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast]);
   const safe=report?.valid&&puzzle;
   const filename=`${title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"")||"puzzle"}${preview==="answer"?"-answer-key":""}`;
