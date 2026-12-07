@@ -116,3 +116,6 @@
   width: 19px;
   height: 19px;
 }
+
+.word-feedback { color: #a22b23; overflow-wrap: anywhere; }
+.word-feedback:empty { display: none; }
