@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Check, ChevronDown, CircleAlert, Download, FileDown, FileJson, Grid3X3, KeyRound, QrCode, Route, Printer, RefreshCw, Save, Shuffle, Sparkles, Upload } from "lucide-react";
-import { generateMaze, generateQRCode, generateWordSearch, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
-import { QR_ICON_OPTIONS, renderWorksheet } from "@puzzle-press/renderer";
+import { generateMaze, generateQRCode, generateWordSearch, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { getWordListLayout, QR_ICON_OPTIONS, renderWorksheet } from "@puzzle-press/renderer";
 import { downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
 import "./styles.css";
@@ -47,13 +47,54 @@ function App() {
   const [puzzle,setPuzzle]=useState<Puzzle|null>(null), [report,setReport]=useState<ValidationReport|null>(null), [preview,setPreview]=useState<Preview>(initialWorkspace.preview), [error,setError]=useState(""), [busy,setBusy]=useState(false), [generationRequest,setGenerationRequest]=useState(0);
   const fileRef=useRef<HTMLInputElement>(null);
   const settings=useMemo(()=>({rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr}),[rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr]);
-  const generate=()=>{setBusy(true);setError("");requestAnimationFrame(()=>{try{let next:Puzzle;if(kind==="wordSearch"){const directions = difficulty==="easy"?["horizontal","vertical"] as const:["horizontal","vertical","diagonalDown","diagonalUp"] as const;next=generateWordSearch({rows,columns,words:words.split(/\n|,/),directions:[...directions],allowOverlap:difficulty!=="easy",allowReverse:difficulty==="hard",seed});}else if(kind==="maze") next=generateMaze(rows,columns,seed);else next=generateQRCode(qr);setPuzzle(next);setReport(next.type==="maze"?validateMaze(next):next.type==="wordSearch"?validateWordSearch(next):validateQRCode(next));}catch(e){setPuzzle(null);setReport(null);setError(e instanceof Error?e.message:"Generation failed.");}finally{setBusy(false);}});};
+  const normalizedWords = useMemo(() => normalizeWords(words.split(/\n|,/)), [words]);
+  const wordList = useMemo(() => getWordListLayout(normalizedWords), [normalizedWords]);
+  const maxWordLength = Math.min(40, Math.max(5, rows, columns));
+  const wordListIssues: string[] = [];
+  if (!normalizedWords.length) wordListIssues.push("Add at least one word.");
+  if (normalizedWords.some(word => !/^[A-Z]+$/.test(word))) wordListIssues.push("Use letters only in the word list.");
+  if (wordList.longestWord.length > maxWordLength) {
+    const word = wordList.longestWord;
+    const label = word.length > 40 ? `${word.slice(0, 40)}…` : word;
+    wordListIssues.push(`Shorten or remove “${label}”. This grid fits up to ${maxWordLength} letters per word.`);
+  }
+  if (normalizedWords.length > wordList.maxWords) {
+    const excess = normalizedWords.length - wordList.maxWords;
+    wordListIssues.push(`Remove ${excess} ${excess === 1 ? "word" : "words"} to fit the worksheet.`);
+  }
+  const invalidWordList = kind === "wordSearch" && wordListIssues.length > 0;
+  const generate = () => {
+    if (invalidWordList) return;
+    setBusy(true);
+    setError("");
+    requestAnimationFrame(() => {
+      try {
+        let next: Puzzle;
+        if (kind === "wordSearch") {
+          const directions = difficulty === "easy" ? ["horizontal", "vertical"] as const : ["horizontal", "vertical", "diagonalDown", "diagonalUp"] as const;
+          next = generateWordSearch({ rows, columns, words: normalizedWords, directions: [...directions], allowOverlap: difficulty !== "easy", allowReverse: difficulty === "hard", seed });
+        } else if (kind === "maze") {
+          next = generateMaze(rows, columns, seed);
+        } else {
+          next = generateQRCode(qr);
+        }
+        setPuzzle(next);
+        setReport(next.type === "maze" ? validateMaze(next) : next.type === "wordSearch" ? validateWordSearch(next) : validateQRCode(next));
+      } catch (e) {
+        setPuzzle(null);
+        setReport(null);
+        setError(e instanceof Error ? e.message : "Generation failed.");
+      } finally {
+        setBusy(false);
+      }
+    });
+  };
   useEffect(()=>{generate();},[]);
   useEffect(()=>{if(generationRequest>0)generate();},[generationRequest]);
   useEffect(()=>{if(kind!=="qrCode")return;const timer=window.setTimeout(generate,150);return()=>window.clearTimeout(timer);},[kind,qr]);
   useEffect(()=>{try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
-  const svg=useMemo(()=>puzzle?renderWorksheet(puzzle,{title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[puzzle,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
-  const safe=report?.valid&&puzzle;
+  const svg=useMemo(()=>puzzle && !invalidWordList?renderWorksheet(puzzle,{title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[puzzle,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
+  const safe = report?.valid && puzzle && !invalidWordList;
   const fallbackFilename=kind==="qrCode"?"qr-code":kind==="maze"?"maze":"word-search";
   const filename=`${title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"")||fallbackFilename}${preview==="answer"?"-answer-key":""}`;
   const generateLabel=kind==="qrCode"?"Generate QR code":kind==="maze"?"Generate maze":"Generate word search";
@@ -67,16 +108,30 @@ function App() {
       <aside className="settings-panel">
         <div className="panel-heading"><div><span>BUILDER</span><h1>Create your worksheet</h1></div><Sparkles size={20}/></div>
         <div className="type-switch three-way" role="group" aria-label="Generator type"><button className={kind==="wordSearch"?"active":""} onClick={()=>changeKind("wordSearch")}><Grid3X3/>Word search</button><button className={kind==="maze"?"active":""} onClick={()=>changeKind("maze")}><Route/>Maze</button><button className={kind==="qrCode"?"active":""} onClick={()=>changeKind("qrCode")}><QrCode/>QR code</button></div>
-        {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr}/>:<><section><h2>Content</h2>{kind==="wordSearch"&&<label>Word list <span>{words.split(/\n|,/).filter(Boolean).length} words</span><textarea rows={7} value={words} onChange={e=>setWords(e.target.value)} aria-describedby="word-help"/><small id="word-help">One word per line. Letters only.</small></label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section><section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section></>}
+        {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr}/>:<><section><h2>Content</h2>{kind==="wordSearch"&&<label>
+          Word list <span>{normalizedWords.length} of {wordList.maxWords} unique words</span>
+          <textarea
+            rows={7}
+            value={words}
+            onChange={e => { setWords(e.target.value); setError(""); }}
+            aria-describedby="word-help word-feedback"
+            aria-invalid={invalidWordList}
+          />
+          <small id="word-help">
+            Use up to {maxWordLength} letters per word. Separate words with new lines or commas.
+            Words over {wordList.longWordThreshold} letters lower the list limit to {wordList.longWordMaxWords} words.
+          </small>
+          <small id="word-feedback" className="word-feedback" aria-live="polite">{wordListIssues.join(" ")}</small>
+        </label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section><section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section></>}
         <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<div className="two-col"><LucideIconSelect label="Start icon" value={startIcon} onChange={setStartIcon}/><LucideIconSelect label="Finish icon" value={endIcon} onChange={setEndIcon}/></div>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
         {error&&<div className="error"><CircleAlert/><span>{error}</span></div>}
-        <button className="generate" onClick={generate} disabled={busy}><RefreshCw className={busy?"spin":""}/>{busy?"Generating…":generateLabel}</button>
+        <button className="generate" onClick={generate} disabled={busy || invalidWordList}><RefreshCw className={busy?"spin":""}/>{busy?"Generating…":generateLabel}</button>
       </aside>
       <section className="workspace">
         <div className="workspace-top"><div><span className="eyebrow">LIVE PREVIEW</span><h2>{title||"Untitled puzzle"}</h2></div><div className="segmented" role="tablist"><button className={preview==="puzzle"?"active":""} onClick={()=>setPreview("puzzle")}>Worksheet</button>{kind!=="qrCode"&&<button className={preview==="answer"?"active":""} onClick={()=>setPreview("answer")}><KeyRound/>Answer key</button>}<button className={preview==="validation"?"active":""} onClick={()=>setPreview("validation")}>Validation</button></div></div>
         <div className="canvas-area">{preview==="validation"?<Validation report={report}/>:svg?<div className={`paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:<div className="empty"><Grid3X3/><h3>Ready to create</h3><p>Choose a generator, adjust the settings, then create a validated worksheet.</p></div>}</div>
       </section>
-      <aside className="export-panel"><div className="status"><span className={report?.valid?"ready":"waiting"}>{report?.valid?<Check/>:<CircleAlert/>}</span><div><strong>{report?.valid?"Ready to export":"Needs validation"}</strong><small>{report?.valid?"All structural checks passed":"Generate valid content first"}</small></div></div><section><h2>Export</h2><p>Exports use the exact SVG shown in the preview.</p><button disabled={!safe} onClick={()=>exportAction("pdf")}><FileDown/>PDF document<span>Best for printing</span></button><button disabled={!safe} onClick={()=>exportAction("svg")}><Download/>SVG artwork<span>Crisp at any size</span></button><button disabled={!safe} onClick={()=>exportAction("png")}><Download/>PNG image<span>High resolution</span></button><button disabled={!safe} onClick={()=>exportAction("jpeg")}><Download/>JPEG image<span>Ready to share</span></button><button disabled={!safe} onClick={()=>window.print()}><Printer/>Print worksheet<span>Browser print</span></button></section><section className="project"><h2>Project</h2><button onClick={saveProject}><FileJson/>Save project JSON</button><button onClick={()=>fileRef.current?.click()}><Upload/>Load project JSON</button></section><div className="privacy"><Check/><span>Generated locally. Your content never leaves this device.</span></div></aside>
+      <aside className="export-panel"><div className="status"><span className={safe?"ready":"waiting"}>{safe?<Check/>:<CircleAlert/>}</span><div><strong>{safe?"Ready to export":"Needs validation"}</strong><small>{invalidWordList?"Fix the word list first":safe?"All structural checks passed":"Generate valid content first"}</small></div></div><section><h2>Export</h2><p>Exports use the exact SVG shown in the preview.</p><button disabled={!safe} onClick={()=>exportAction("pdf")}><FileDown/>PDF document<span>Best for printing</span></button><button disabled={!safe} onClick={()=>exportAction("svg")}><Download/>SVG artwork<span>Crisp at any size</span></button><button disabled={!safe} onClick={()=>exportAction("png")}><Download/>PNG image<span>High resolution</span></button><button disabled={!safe} onClick={()=>exportAction("jpeg")}><Download/>JPEG image<span>Ready to share</span></button><button disabled={!safe} onClick={()=>window.print()}><Printer/>Print worksheet<span>Browser print</span></button></section><section className="project"><h2>Project</h2><button onClick={saveProject}><FileJson/>Save project JSON</button><button onClick={()=>fileRef.current?.click()}><Upload/>Load project JSON</button></section><div className="privacy"><Check/><span>Generated locally. Your content never leaves this device.</span></div></aside>
     </main>
   </div>;
 }
