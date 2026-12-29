@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Check, ChevronDown, CircleAlert, Download, FileDown, Maximize2, Minimize2, Grid3X3, KeyRound, QrCode, Route, Printer, Save, Shuffle,  Upload } from "lucide-react";
 import { mazeStats, generateMaze, generateQRCode, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
-import { getWordListLayout, renderWorksheet } from "@puzzle-press/renderer";
+import { QR_ICON_OPTIONS, getWordListLayout, renderWorksheet } from "@puzzle-press/renderer";
 import { worksheetsToPdf, downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
 import "./styles.css";
@@ -12,6 +12,8 @@ import "./print.css";
 import "./controls.css";
 import "./soft-studio.css";
 import "./maze.css";
+import "./panels.css";
+import {GeneratorContext,Panel} from "./Panel";
 import { IconPicker } from "./IconPicker";
 import {ArrowLeftRight,Play,Square} from "lucide-react";
 
@@ -287,6 +289,15 @@ function App() {
     setError("");
     setZoom(false);
   }
+  const details=<Panel name="Worksheet details" expanded summary={puzzleOnly?"Content only":title||"Untitled"}>
+    {puzzleOnly?<small>Turn off Content only in Page &amp; printing to show the title and subtitle.</small>:<><label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Subtitle / instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></>}
+    {!(puzzleOnly&&kind==="qrCode")&&<label>Accent color<div className="color-picker"><input type="color" disabled={highContrast} value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label>}
+  </Panel>;
+  const printing=<Panel name="Page & printing" summary={(pageSize==="letter"?"US Letter":"A4")+(puzzleOnly?" · Content only":highContrast?" · High contrast":"")}>
+    <label>Paper size<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label>
+    {kind==="wordSearch"&&<label>Side margins · {design.margin}<input type="range" min={45} max={125} step={5} value={design.margin} onChange={e=>setDesign({...design,margin:+e.target.value})}/></label>}
+    <label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label>
+  </Panel>;
   return <div className={`app ${showPreview?"view-preview":"view-edit"} ${highContrast?"contrast":""}`}>
     <header><div className="brand"><span className="brand-mark"><Grid3X3 size={22}/></span><div><strong>Puzzle Press</strong><small>Worksheet studio</small></div></div><div className="header-actions"><button className="quiet" aria-label="Load project JSON" onClick={()=>fileRef.current?.click()}><Upload/>Load</button><button className="quiet" disabled={invalidMaze||invalidWordList||kind==="wordSearch"&&!safe} aria-label="Save project JSON" onClick={saveProject}><Save/>Save</button><input ref={fileRef} hidden type="file" accept="application/json" onChange={e=>{const file=e.target.files?.[0];if(file) loadProject(file);e.target.value="";}}/>
         <button className="export-top" popoverTarget="exports" disabled={!safe}><Download/>Export<ChevronDown/></button>
@@ -322,21 +333,14 @@ function App() {
       <aside className="settings-panel">
         <h1>Generator</h1>
         <div className="type-switch three-way" role="group" aria-label="Generator type"><button aria-pressed={kind==="wordSearch"} className={kind==="wordSearch"?"active":""} onClick={()=>changeKind("wordSearch")}><Grid3X3/>Word search</button><button aria-pressed={kind==="maze"} className={kind==="maze"?"active":""} onClick={()=>changeKind("maze")}><Route/>Maze</button><button aria-pressed={kind==="qrCode"} className={kind==="qrCode"?"active":""} onClick={()=>changeKind("qrCode")}><QrCode/>QR code</button></div>
-        {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr}/>:<>
-        {kind==="wordSearch"&&<WordControls key={generationRequest} words={words} setWords={setWords} d={design} setDesign={setDesign} level={difficulty} setLevel={setDifficulty} issues={wordListIssues} limit={wordList.maxWords} {...{rows,columns,setRows,setColumns,seed,setSeed}}/>}
-        <section><h2>Content</h2><label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section>{kind==="maze"?<MazeControls {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>:null}</>}
-        <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<>
-          <div className="maze-icons">
-            <IconPicker label="Start icon" value={startIcon} onChange={setStartIcon}/>
-            <button className="maze-tool" aria-label="Swap icons" title="Swap icons" onClick={()=>{setStartIcon(endIcon);setEndIcon(startIcon)}}><ArrowLeftRight size={16}/></button>
-            <IconPicker label="Finish icon" value={endIcon} onChange={setEndIcon}/>
-          </div>
-          <label className="check"><input type="checkbox" checked={maze.labels} onChange={e=>setMaze({...maze,labels:e.target.checked})}/><span>Label start and finish</span></label>
-          {(["wallWidth","routeWidth"] as const).map(key=><label key={key}>
-            {key==="wallWidth"?"Wall thickness":"Answer line thickness"} · {Math.round(maze[key]*100)}%
-            <input type="range" min=".65" max="1.6" step=".05" value={maze[key]} onChange={e=>setMaze({...maze,[key]:+e.target.value})}/>
-          </label>)}
-        </>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
+        <GeneratorContext.Provider key={kind} value={kind}>
+          {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr} details={details} printing={printing}/>:<>
+            {details}
+            {kind==="wordSearch"?<WordControls printing={printing} highContrast={highContrast} key={generationRequest} words={words} setWords={setWords} d={design} setDesign={setDesign} level={difficulty} setLevel={setDifficulty} issues={wordListIssues} limit={wordList.maxWords} {...{rows,columns,setRows,setColumns,seed,setSeed}}/>:
+              <MazeControls printing={printing} startIcon={startIcon} endIcon={endIcon} setStartIcon={setStartIcon} setEndIcon={setEndIcon}
+                {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>}
+          </>}
+        </GeneratorContext.Provider>
         {error&&<div className="error"><CircleAlert/><span>{error}</span></div>}
         {kind==="maze"?<div className="action-bar"><button className="generate" disabled={busy || !validSize(rows)||!validSize(columns)} onClick={()=>{setSeed(randomSeed());setMaze({...maze,legacy:false});if(preview==="validation")setPreview("puzzle");setShowPreview(true)}}><Shuffle/>New maze</button></div>:kind!=="qrCode" && <div className="action-bar">
           <button className="generate" disabled={wordListIssues.length>0||badDimensions} onClick={()=>{
@@ -373,10 +377,18 @@ function App() {
     </main>
   </div>;
 }
-function QRBuilder({value,onChange}:{value:QRSettings;onChange:React.Dispatch<React.SetStateAction<QRSettings>>}){
+function QRBuilder({value,onChange,details,printing}:{details:React.ReactNode;printing:React.ReactNode;value:QRSettings;onChange:React.Dispatch<React.SetStateAction<QRSettings>>}){
   const update=<K extends keyof QRSettings>(key:K,next:QRSettings[K])=>onChange(current=>({...current,[key]:next}));
   const chooseIcon=(icon:QRIcon)=>onChange(current=>({...current,icon,errorCorrection:icon==="none"?current.errorCorrection:"H"}));
-  return <section className="qr-builder"><h2>QR content</h2><label>Type<div className="select-wrap"><select value={value.payloadType} onChange={event=>update("payloadType",event.target.value as QRSettings["payloadType"])}><option value="url">URL / Website</option><option value="vcard">vCard / Contact</option><option value="sms">Text message</option><option value="email">Email</option></select><ChevronDown/></div></label>{value.payloadType==="url"&&<label>Website URL<input value={value.url} onChange={event=>update("url",event.target.value)} placeholder="https://example.com"/><small>Opens a website, menu, or online resource.</small></label>}{value.payloadType==="vcard"&&<><label>Contact name<input value={value.contactName} onChange={event=>update("contactName",event.target.value)} placeholder="Taylor Morgan"/></label><div className="two-col"><label>Phone<input value={value.contactPhone} onChange={event=>update("contactPhone",event.target.value)}/></label><label>Email<input value={value.contactEmail} onChange={event=>update("contactEmail",event.target.value)}/></label></div><div className="two-col"><label>Company<input value={value.contactCompany} onChange={event=>update("contactCompany",event.target.value)}/></label><label>Job title<input value={value.contactTitle} onChange={event=>update("contactTitle",event.target.value)}/></label></div><label>Website<input value={value.contactWebsite} onChange={event=>update("contactWebsite",event.target.value)}/></label><label>Address<input value={value.contactAddress} onChange={event=>update("contactAddress",event.target.value)}/></label></>}{value.payloadType==="sms"&&<><label>Phone number<input value={value.smsPhone} onChange={event=>update("smsPhone",event.target.value)} placeholder="+1 555 123 4567"/></label><label>Message<textarea rows={4} value={value.smsMessage} onChange={event=>update("smsMessage",event.target.value)} placeholder="Write the pre-filled message"/></label></>}{value.payloadType==="email"&&<><label>Recipient<input type="email" value={value.emailTo} onChange={event=>update("emailTo",event.target.value)} placeholder="hello@example.com"/></label><label>Subject<input value={value.emailSubject} onChange={event=>update("emailSubject",event.target.value)}/></label><label>Message<textarea rows={4} value={value.emailBody} onChange={event=>update("emailBody",event.target.value)}/></label></>}<section className="qr-style"><h2>QR style</h2><div className="two-col"><label>Foreground<div className="color-picker"><input type="color" value={value.foreground} onChange={event=>update("foreground",event.target.value)}/><output>{value.foreground.toUpperCase()}</output></div></label><label>Background<div className="color-picker"><input type="color" value={value.background} onChange={event=>update("background",event.target.value)}/><output>{value.background.toUpperCase()}</output></div></label></div><label>Error correction<div className="select-wrap"><select value={value.errorCorrection} disabled={value.icon!=="none"} onChange={event=>update("errorCorrection",event.target.value as QRSettings["errorCorrection"])}><option value="M">Medium</option><option value="Q">Quartile</option><option value="H">High</option></select><ChevronDown/></div><small>{value.icon==="none"?"Higher correction creates a more resilient code.":"High correction is required with a center icon."}</small></label><IconPicker label="Center icon" value={value.icon} onChange={chooseIcon} includeNone/>{value.icon!=="none"&&<><div className="two-col"><label>Icon color<div className="color-picker"><input type="color" value={value.iconColor} onChange={event=>update("iconColor",event.target.value)}/><output>{value.iconColor.toUpperCase()}</output></div></label><label>Icon size <span>{value.iconSize}%</span><input type="range" min="8" max="18" value={value.iconSize} onChange={event=>update("iconSize",Number(event.target.value))}/></label></div><small className="qr-note">The icon is limited to a scan-safe center shield.</small></>}</section></section>}
+  return <>
+  <Panel name="QR content" expanded summary={{url:"Website",vcard:"Contact",sms:"Text message",email:"Email"}[value.payloadType]}><label>Type<div className="select-wrap"><select value={value.payloadType} onChange={event=>update("payloadType",event.target.value as QRSettings["payloadType"])}><option value="url">URL / Website</option><option value="vcard">vCard / Contact</option><option value="sms">Text message</option><option value="email">Email</option></select><ChevronDown/></div></label>{value.payloadType==="url"&&<label>Website URL<input value={value.url} onChange={event=>update("url",event.target.value)} placeholder="https://example.com"/><small>Opens a website, menu, or online resource.</small></label>}{value.payloadType==="vcard"&&<><label>Contact name<input value={value.contactName} onChange={event=>update("contactName",event.target.value)} placeholder="Taylor Morgan"/></label><div className="two-col"><label>Phone<input value={value.contactPhone} onChange={event=>update("contactPhone",event.target.value)}/></label><label>Email<input value={value.contactEmail} onChange={event=>update("contactEmail",event.target.value)}/></label></div><div className="two-col"><label>Company<input value={value.contactCompany} onChange={event=>update("contactCompany",event.target.value)}/></label><label>Job title<input value={value.contactTitle} onChange={event=>update("contactTitle",event.target.value)}/></label></div><label>Website<input value={value.contactWebsite} onChange={event=>update("contactWebsite",event.target.value)}/></label><label>Address<input value={value.contactAddress} onChange={event=>update("contactAddress",event.target.value)}/></label></>}{value.payloadType==="sms"&&<><label>Phone number<input value={value.smsPhone} onChange={event=>update("smsPhone",event.target.value)} placeholder="+1 555 123 4567"/></label><label>Message<textarea rows={4} value={value.smsMessage} onChange={event=>update("smsMessage",event.target.value)} placeholder="Write the pre-filled message"/></label></>}{value.payloadType==="email"&&<><label>Recipient<input type="email" value={value.emailTo} onChange={event=>update("emailTo",event.target.value)} placeholder="hello@example.com"/></label><label>Subject<input value={value.emailSubject} onChange={event=>update("emailSubject",event.target.value)}/></label><label>Message<textarea rows={4} value={value.emailBody} onChange={event=>update("emailBody",event.target.value)}/></label></>}</Panel>
+  {details}
+  <Panel name="QR appearance" expanded summary={value.foreground.toUpperCase()}><div className="two-col"><label>Foreground<div className="color-picker"><input type="color" value={value.foreground} onChange={event=>update("foreground",event.target.value)}/><output>{value.foreground.toUpperCase()}</output></div></label><label>Background<div className="color-picker"><input type="color" value={value.background} onChange={event=>update("background",event.target.value)}/><output>{value.background.toUpperCase()}</output></div></label></div></Panel>
+  <Panel name="Center icon" expanded summary={iconName(value.icon)}><IconPicker label="Center icon" value={value.icon} onChange={chooseIcon} includeNone/>{value.icon!=="none"&&<><div className="two-col"><label>Icon color<div className="color-picker"><input type="color" value={value.iconColor} onChange={event=>update("iconColor",event.target.value)}/><output>{value.iconColor.toUpperCase()}</output></div></label><label>Icon size <span>{value.iconSize}%</span><input type="range" min="8" max="18" value={value.iconSize} onChange={event=>update("iconSize",Number(event.target.value))}/></label></div><small className="qr-note">The icon is limited to a scan-safe center shield.</small></>}</Panel>
+  {printing}
+  <Panel name="Advanced" summary={{M:"Medium",Q:"Quartile",H:"High"}[value.errorCorrection]+" correction"}><label>Error correction<div className="select-wrap"><select value={value.errorCorrection} disabled={value.icon!=="none"} onChange={event=>update("errorCorrection",event.target.value as QRSettings["errorCorrection"])}><option value="M">Medium</option><option value="Q">Quartile</option><option value="H">High</option></select><ChevronDown/></div><small>{value.icon==="none"?"Higher correction creates a more resilient code.":"High correction is required with a center icon."}</small></label></Panel>
+  </>;
+}
 function Validation({report,maze,level}:{report:ValidationReport|null;maze?:MazeResult;level:string}){return <div className="validation-card"><div className="validation-title"><span className={report?.valid?"valid-icon":"invalid-icon"}>{report?.valid?<Check/>:<CircleAlert/>}</span><div><span>VALIDATION REPORT</span><h2>{report?.valid?"Output verified":"Waiting for valid output"}</h2><p>{report?.valid?"Every required validation check passed. This output is safe to export.":"Generate your content to run all validation checks."}</p></div></div>{maze && <Stats maze={maze} level={level}/>}<div className="checks">{report?.items.map(item=><div key={item.label}><span>{item.ok?<Check/>:<CircleAlert/>}{item.label}</span><strong>{item.value}</strong></div>)}</div>{report?.valid&&<div className="seal"><Check/><div><strong>Ready to export</strong><span>Generated output is validated.</span></div></div>}</div>}
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App/></React.StrictMode>);
 
@@ -386,7 +398,9 @@ function Stats({maze,level}:{maze:MazeResult;level:string}) {
 }
 
 type Difficulty=WorkspaceSnapshot["difficulty"];
-function MazeControls({rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}:{
+const iconName=(id:QRIcon)=>QR_ICON_OPTIONS.find(o=>o.id===id)?.label??id;
+function MazeControls({printing,startIcon,endIcon,setStartIcon,setEndIcon,rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}:{
+  printing:React.ReactNode;startIcon:QRIcon;endIcon:QRIcon;setStartIcon:(icon:QRIcon)=>void;setEndIcon:(icon:QRIcon)=>void;
   rows:number;columns:number;seed:string;difficulty:Difficulty;maze:MazeSettings;
   setRows:(n:number)=>void;setColumns:(n:number)=>void;setSeed:(s:string)=>void;
   setDifficulty:(d:Difficulty)=>void;setMaze:(m:MazeSettings)=>void;
@@ -397,7 +411,21 @@ function MazeControls({rows,columns,seed,difficulty,maze,setRows,setColumns,setS
     <input type="number" min="5" max="50" value={value||""} aria-invalid={!validSize(value)} onChange={e=>{set(+e.target.value);update({})}}/>
     {!validSize(value)&&<small className="word-feedback">Whole number, 5–50</small>}
   </label>;
-  return <section className="maze-options">
+  return <div className="maze-options">
+    <Panel name="Start & finish" expanded summary={iconName(startIcon)+" → "+iconName(endIcon)}>
+          <div className="maze-icons">
+            <IconPicker label="Start icon" value={startIcon} onChange={setStartIcon}/>
+            <button className="maze-tool" aria-label="Swap icons" title="Swap icons" onClick={()=>{setStartIcon(endIcon);setEndIcon(startIcon)}}><ArrowLeftRight size={16}/></button>
+            <IconPicker label="Finish icon" value={endIcon} onChange={setEndIcon}/>
+          </div>
+          <label className="check"><input type="checkbox" checked={maze.labels} onChange={e=>setMaze({...maze,labels:e.target.checked})}/><span>Label start and finish</span></label>
+
+    <label>Entrance and exit<select value={maze.entrance} onChange={e=>update({entrance:e.target.value as MazeSettings["entrance"]})}>
+      <option value="vertical">Top to bottom</option><option value="horizontal">Left to right</option><option value="corners">Opposite corners</option><option value="random">Random edges</option>
+    </select></label>
+
+    </Panel>
+    <Panel name="Puzzle setup" expanded summary={(maze.legacy?"Original":difficulty)+" · "+rows+"×"+columns}>
     <h2>Difficulty</h2>
     <div className="choices">{(["easy","medium","hard"] as const).map((level,i)=>
       <button key={level} aria-label={level[0].toUpperCase()+level.slice(1)} aria-pressed={!maze.legacy && difficulty===level} onClick={()=>{setDifficulty(level);update({})}}>
@@ -406,15 +434,22 @@ function MazeControls({rows,columns,seed,difficulty,maze,setRows,setColumns,setS
     <small>{maze.legacy?"Original layout retained. Choose a level to regenerate.":tips[difficulty]}</small>
     <h2>Grid size</h2>
     <div className="choices">{[10,20,30,40].map(n=><button key={n} aria-pressed={rows===n&&columns===n} onClick={()=>{setRows(n);setColumns(n);update({})}}>{n}×{n}</button>)}</div>
+    <label>Maze style<select value={maze.style} onChange={e=>update({style:e.target.value as MazeSettings["style"]})}>
+      <option value="mixed">Mixed</option><option value="branching">Branching</option><option value="straight">Straight corridors</option><option value="winding">Winding</option>
+    </select></label>
+    </Panel>
+    {(["wallWidth","routeWidth"] as const).map(key=><Panel key={key} name={key==="wallWidth"?"Appearance":"Answer key"} summary={Math.round(maze[key]*100)+"%"}>
+      <label>{key==="wallWidth"?"Wall thickness":"Answer line thickness"} · {Math.round(maze[key]*100)}%
+        <input type="range" min=".65" max="1.6" step=".05" value={maze[key]} onChange={e=>setMaze({...maze,[key]:+e.target.value})}/>
+      </label>
+    </Panel>)}
+    {printing}
+    <Panel name="Advanced" summary={validSize(rows)&&validSize(columns)&&seed.trim()?rows+"×"+columns+" · "+seed:"Check settings"}>
     <div className="two-col">{dimension("Rows",rows,setRows)}{dimension("Columns",columns,setColumns)}</div>
     <label>Seed<input value={seed} aria-invalid={!seed.trim()} onChange={e=>{setSeed(e.target.value);update({})}}/>
       {!seed.trim()?<small className="word-feedback">Enter a seed or choose New maze.</small>:<small>Same seed and settings give the same maze.</small>}
     </label>
-    <label>Maze style<select value={maze.style} onChange={e=>update({style:e.target.value as MazeSettings["style"]})}>
-      <option value="mixed">Mixed</option><option value="branching">Branching</option><option value="straight">Straight corridors</option><option value="winding">Winding</option>
-    </select></label>
-    <label>Entrance and exit<select value={maze.entrance} onChange={e=>update({entrance:e.target.value as MazeSettings["entrance"]})}>
-      <option value="vertical">Top to bottom</option><option value="horizontal">Left to right</option><option value="corners">Opposite corners</option><option value="random">Random edges</option>
-    </select></label>
-  </section>
+
+    </Panel>
+  </div>;
 }

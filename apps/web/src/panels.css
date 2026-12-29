@@ -1,0 +1,24 @@
+.settings-panel .type-switch {margin-bottom:16px}
+.control-panel {border-top:1px solid var(--line); font-size:12px}
+.settings-panel .control-panel .panel-toggle {
+  display:grid;grid-template-columns:16px auto minmax(0,1fr) 15px;align-items:center;
+  gap:8px;width:100%;min-height:49px;border:0;background:transparent;
+  font-size:14px;font-weight:700;color:inherit;text-align:left;padding:8px 1px;
+}
+.panel-toggle svg {color:var(--green)}
+.panel-toggle[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.panel-toggle small {font-size:11px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel-toggle small::first-letter {text-transform:uppercase}
+.settings-panel .control-panel .panel-toggle:hover {color:var(--green)}
+.panel-body {padding:3px 0 14px}
+.panel-body > :last-child {margin-bottom:0}
+.panel-body label:has(input:disabled) {opacity:.65}
+.panel-body .color-picker {width:100%}
+.panel-body .field-title {display:block;margin:12px 0 8px;font-weight:700}
+.settings-panel .panel-body h2 {font-size:12px;margin:0 0 8px}
+.settings-panel .word-heading span {font-weight:600}
+.settings-panel .word-heading select {flex:1;min-width:0;width:auto;font-size:12px;padding:7px}
+.settings-panel .word-tools {justify-content:flex-end}
+.settings-panel .word-tools small {margin-right:auto}
+.settings-panel .panel-body .two-col {grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(prefers-reduced-motion:no-preference){.panel-toggle svg:last-child{transition:transform .15s}}
