@@ -8,6 +8,7 @@ import { z } from "zod";
 import "./styles.css";
 import "./print.css";
 import "./controls.css";
+import "./soft-studio.css";
 
 type Puzzle = WordSearchResult | MazeResult | QRCodeResult;
 type Kind = "wordSearch" | "maze" | "qrCode";

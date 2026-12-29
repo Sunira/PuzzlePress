@@ -1,0 +1,43 @@
+@media screen {
+  .app:not(.contrast) {
+    --bar:#283e40; --action:#36776e; --accent:#eabf70;
+    --ink:#293332; --sub:#596664; --surface:#fcfbf8; --canvas:#ecebe7;
+    --edge:#dcdad2; --tint:#e3f0eb; --radius:12px;
+    --green:var(--action);
+    --green-dark:color-mix(in srgb,var(--action),black 16%);
+    --line:var(--edge);
+    --hover:color-mix(in srgb,var(--tint),white 40%);
+    color:var(--ink);
+
+    & header { background:var(--bar); border-color:transparent }
+    & .brand small,& .quiet { color:#ffffffe0 }
+    & .quiet:hover { background:#ffffff1a }
+    & .brand-mark,& .export-top { background:var(--accent); color:var(--ink) }
+    & .export-top:hover { background:color-mix(in srgb,var(--accent),white 20%) }
+    & :is(.settings-panel,.workspace-top,.action-bar) { background:var(--surface) }
+    & :is(section,.select-wrap select,input,textarea,.color-picker,.lucide-icon-preview,.zoom,.segmented) { border-color:var(--edge) }
+    & :is(.settings-panel h2,input,textarea,select,#exports button) { color:var(--ink) }
+    & :is(.settings-panel small:not(.word-feedback),label>span,.color-picker output,.segmented button,.type-switch button) { color:var(--sub) }
+    & .check span { color:var(--ink)!important }
+    & :is(.type-switch,.segmented) { background:color-mix(in srgb,var(--edge),white 48%) }
+    & :is(.type-switch,.generate,.brand-mark,.header-actions button,.zoom) { border-radius:var(--radius) }
+    & :is(.type-switch,.segmented) button { border-radius:calc(var(--radius) * .7) }
+    & :is(.type-switch,.segmented) button:hover,& #exports button:hover,& .zoom:hover { background:var(--hover) }
+    & :is(.type-switch,.segmented) button[aria-pressed=true] {
+      color:var(--green-dark); background:var(--tint);
+      box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--action),transparent 68%);
+    }
+    & .type-switch svg { width:21px; height:21px }
+    & :is(.seed-control button,.lucide-icon-preview) { color:var(--green-dark); background:var(--tint); border-color:var(--edge) }
+    & input { accent-color:var(--action) }
+    & :is(select,input,textarea):focus { border-color:var(--action); box-shadow:0 0 0 3px var(--tint) }
+    & .generate { box-shadow:0 3px 8px #14172914 }
+    & .canvas-area { background:radial-gradient(#22223017 1px,transparent 1px) 0 0/20px 20px var(--canvas) }
+    & .paper { filter:drop-shadow(0 8px 14px #2325351a) }
+    & .validation-card { background:var(--surface); border-color:var(--edge) }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .app button { transition:background-color .15s,color .15s }
+  }
+}
