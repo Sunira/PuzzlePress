@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { buildQRCodePayload, generateMaze, generateQRCode, generateWordSearch, validateMaze, validateQRCode, validateWordSearch, type QRCodeOptions, type WordSearchOptions } from ".";
 const words = ["PLANET", "ORBIT", "COMET", "ROCKET", "GALAXY", "MOON"];
 describe("word search", () => {
+  it("keeps phrase spacing in the list while placing only letters", () => {
+    const options: WordSearchOptions = {
+      rows: 12, columns: 12, words: [" New  York ", "MOON", "NewYork", " "],
+      directions: ["horizontal"], allowOverlap: true, allowReverse: false, seed: "atlas"
+    };
+    const puzzle = generateWordSearch(options);
+    expect(puzzle.displayWords).toEqual(["NEW YORK", "MOON"]);
+    expect(puzzle.grid).toEqual(generateWordSearch({ ...options, words: ["NEWYORK", "MOON"] }).grid);
+    expect(validateWordSearch(puzzle).valid).toBe(true);
+  });
   it("is deterministic and valid", () => { const options: WordSearchOptions = { rows: 20, columns: 20, words, directions: ["horizontal", "vertical", "diagonalDown", "diagonalUp"], allowOverlap: true, allowReverse: true, seed: "atlas" }; const a = generateWordSearch(options); expect(a).toEqual(generateWordSearch(options)); expect(validateWordSearch(a).valid).toBe(true); });
   it("rejects impossible words", () => expect(() => generateWordSearch({ rows: 5, columns: 5, words: ["IMPOSSIBLE"], directions: ["horizontal"], allowOverlap: true, allowReverse: false, seed: "x" })).toThrow());
 });

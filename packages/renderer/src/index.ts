@@ -57,12 +57,13 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     puzzleSvg = `${highlights}<g fill="${color.ink}" font-family="Arial,sans-serif">${letters}</g>`;
     const wordListMargin = 56;
     const columnWidth = (width - wordListMargin * 2) / wordList.columns;
-    const wordLabels = puzzle.requestedWords.map((word, index) => {
+    const wordLabels = puzzle.displayWords.map((word, index) => {
       const column = index % wordList.columns;
       const row = Math.floor(index / wordList.columns);
       const wordX = wordListMargin + (column + .5) * columnWidth;
       const wordY = bodyTop + gridH + wordListGap + row * wordListLineHeight;
-      return `<text x="${wordX}" y="${wordY}">${esc(word)}</text>`;
+      const fit = word.length * 8 > columnWidth - 12 ? ` textLength="${columnWidth - 12}" lengthAdjust="spacingAndGlyphs"` : "";
+      return `<text x="${wordX}" y="${wordY}"${fit}>${esc(word)}</text>`;
     }).join("");
     footer = `<g aria-label="Word list" text-anchor="middle" font-family="monospace" font-size="13" fill="${color.ink}">${wordLabels}</g>`;
   } else {

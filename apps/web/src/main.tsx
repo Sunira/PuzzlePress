@@ -72,7 +72,7 @@ function App() {
         let next: Puzzle;
         if (kind === "wordSearch") {
           const directions = difficulty === "easy" ? ["horizontal", "vertical"] as const : ["horizontal", "vertical", "diagonalDown", "diagonalUp"] as const;
-          next = generateWordSearch({ rows, columns, words: normalizedWords, directions: [...directions], allowOverlap: difficulty !== "easy", allowReverse: difficulty === "hard", seed });
+          next = generateWordSearch({ rows, columns, words: words.split(/\n|,/), directions: [...directions], allowOverlap: difficulty !== "easy", allowReverse: difficulty === "hard", seed });
         } else if (kind === "maze") {
           next = generateMaze(rows, columns, seed);
         } else {
@@ -118,7 +118,7 @@ function App() {
             aria-invalid={invalidWordList}
           />
           <small id="word-help">
-            Use up to {maxWordLength} letters per word. Separate words with new lines or commas.
+            Use up to {maxWordLength} letters per word. Separate entries with new lines or commas. Spaces appear only in the list.
             Words over {wordList.longWordThreshold} letters lower the list limit to {wordList.longWordMaxWords} words.
           </small>
           <small id="word-feedback" className="word-feedback" aria-live="polite">{wordListIssues.join(" ")}</small>

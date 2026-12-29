@@ -7,7 +7,7 @@ export type WordSearchOptions = {
   rows: number; columns: number; words: string[]; directions: Direction[];
   allowOverlap: boolean; allowReverse: boolean; seed: string;
 };
-export type WordSearchResult = { type: "wordSearch"; grid: string[][]; placements: WordPlacement[]; requestedWords: string[]; seed: string };
+export type WordSearchResult = { type: "wordSearch"; grid: string[][]; placements: WordPlacement[]; requestedWords: string[]; displayWords: string[]; seed: string };
 export type Walls = { top: boolean; right: boolean; bottom: boolean; left: boolean };
 export type MazeCell = { row: number; column: number; walls: Walls };
 export type MazeResult = { type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
@@ -34,8 +34,18 @@ export class SeededRandom {
   shuffle<T>(source: T[]) { const items = [...source]; for (let i = items.length - 1; i > 0; i--) { const j = this.int(i + 1); [items[i], items[j]] = [items[j], items[i]]; } return items; }
 }
 
+function wordLabels(words: string[]) {
+  const labels = new Map<string, string>();
+  for (const input of words) {
+    const label = input.trim().toUpperCase().replace(/\s+/g, " ");
+    const letters = label.replaceAll(" ", "");
+    if (letters && !labels.has(letters)) labels.set(letters, label);
+  }
+  return labels;
+}
+
 export function normalizeWords(words: string[]) {
-  return [...new Set(words.map(w => w.trim().toUpperCase().replace(/\s+/g, "")).filter(Boolean))];
+  return [...wordLabels(words).keys()];
 }
 
 const vectors: Record<Direction, Point> = {
@@ -45,7 +55,8 @@ const vectors: Record<Direction, Point> = {
 
 export function generateWordSearch(options: WordSearchOptions): WordSearchResult {
   if (options.rows < 5 || options.columns < 5 || options.rows > 40 || options.columns > 40) throw new Error("Grid dimensions must be between 5 and 40.");
-  const words = normalizeWords(options.words);
+  const labels = wordLabels(options.words);
+  const words = [...labels.keys()];
   if (!words.length) throw new Error("Add at least one word.");
   if (words.some(w => !/^[A-Z]+$/.test(w))) throw new Error("Words may contain letters only.");
   if (!options.directions.length) throw new Error("Select at least one direction.");
@@ -83,7 +94,7 @@ export function generateWordSearch(options: WordSearchOptions): WordSearchResult
   if (!solve(0)) throw new Error("These words cannot fit with the selected settings. Try a larger grid or more directions.");
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   grid.forEach(row => row.forEach((value, i) => { if (!value) row[i] = alphabet[rng.int(alphabet.length)]; }));
-  return { type: "wordSearch", grid, placements: placed, requestedWords: words, seed: options.seed };
+  return { type: "wordSearch", grid, placements: placed, requestedWords: words, displayWords: [...labels.values()], seed: options.seed };
 }
 
 export function validateWordSearch(puzzle: WordSearchResult): ValidationReport {
