@@ -1,0 +1,35 @@
+.word-controls {font-size:12px}
+.word-controls button {display:inline-flex;align-items:center;justify-content:center;gap:4px;color:var(--green);background:white;border:1px solid var(--line);border-radius:8px;font-weight:700;padding:7px}
+.word-controls button:hover:not(:disabled) {border-color:var(--green)}
+.word-controls button[aria-pressed=true] {color:white;background:var(--green)}
+.word-controls .word-heading {display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.settings-panel .word-heading h2 {margin:0}
+.word-heading button {margin-left:auto}
+.chips {display:flex;gap:5px;flex-wrap:wrap;max-height:174px;overflow:auto}
+.chips button {padding:5px 8px;font-size:11px;background:var(--tint,#eee);border:0;overflow-wrap:anywhere}
+.chips svg {flex:none}
+.chips .problem {background:#ffece6;color:#902a26}
+.word-controls form,.word-tools {display:flex;gap:5px;margin:10px 0}
+.word-controls form input,.word-controls select {min-width:0}
+.word-tools select {font-size:12px;padding:7px 3px}
+.word-controls small {display:block;margin:6px 0}
+.word-controls details {border-top:1px solid var(--line);margin-top:14px}
+.word-controls summary {cursor:pointer;font-weight:700;padding:14px 0;color:var(--green);font-size:14px}
+.word-controls .recommend {margin:4px 0 15px;width:100%}
+.compass {display:grid;grid-template-columns:repeat(3,42px);gap:5px;margin:0 auto 14px;justify-content:center}
+.compass button {font-size:19px}
+.compass button:nth-child(5) {grid-column:3}
+.checks>div {gap:8px;overflow-wrap:anywhere}
+.checks strong {max-width:50%;text-align:right}
+@media screen {
+ .paper [data-word] {cursor:pointer}
+ .paper [data-word]:hover {text-decoration:underline}
+ .reveal-tools {display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;padding:7px;background:var(--surface,white);font-size:12px}
+ .reveal-tools button {flex:none;padding:7px 10px}
+ .reveal-tools select {max-width:148px;padding:6px;border:1px solid var(--line);border-radius:7px;background:white;color:var(--green)}
+}
+@media print {.reveal-tools,.word-status {display:none!important}}
+.word-controls .choices {display:flex;gap:5px;margin:10px 0}
+.word-controls .choices button {flex:1;padding:10px 3px;text-transform:capitalize}
+@media screen {.other-hit {display:none}}
+@media print {.student [data-hit] {display:none!important}}

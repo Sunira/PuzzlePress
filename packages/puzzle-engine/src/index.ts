@@ -1,13 +1,13 @@
 import * as QRCode from "qrcode";
 
-export type Direction = "horizontal" | "vertical" | "diagonalDown" | "diagonalUp";
+export type Direction = "horizontal" | "vertical" | "diagonalDown" | "diagonalUp" | "left" | "up" | "nw" | "sw";
 export type Point = { row: number; column: number };
 export type WordPlacement = { word: string; start: Point; end: Point; cells: Point[] };
 export type WordSearchOptions = {
   rows: number; columns: number; words: string[]; directions: Direction[];
-  allowOverlap: boolean; allowReverse: boolean; seed: string;
+  legacy?:boolean; blocked?: string[]; level?: 'easy'|'medium'|'hard'; allowOverlap: boolean; allowReverse: boolean; seed: string;
 };
-export type WordSearchResult = { type: "wordSearch"; grid: string[][]; placements: WordPlacement[]; requestedWords: string[]; displayWords: string[]; seed: string };
+export type WordSearchResult = { type: "wordSearch"; extras:WordPlacement[]; originals:string[]; grid: string[][]; placements: WordPlacement[]; requestedWords: string[]; displayWords: string[]; seed: string };
 export type Walls = { top: boolean; right: boolean; bottom: boolean; left: boolean };
 export type MazeCell = { row: number; column: number; walls: Walls };
 export type MazeResult = { startSide: keyof Walls; finishSide: keyof Walls; type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
@@ -48,13 +48,40 @@ export function normalizeWords(words: string[]) {
   return [...wordLabels(words).keys()];
 }
 
-const vectors: Record<Direction, Point> = {
+export const vectors: Record<Direction, Point> = {
+  left:{row:0,column:-1}, up:{row:-1,column:0}, nw:{row:-1,column:-1}, sw:{row:1,column:-1},
   horizontal: { row: 0, column: 1 }, vertical: { row: 1, column: 0 },
   diagonalDown: { row: 1, column: 1 }, diagonalUp: { row: -1, column: 1 }
 };
 
+function pathKey(p:WordPlacement) {
+  const key=(c:Point)=>c.row*40+c.column;
+  return p.word+":"+[key(p.start),key(p.end)].sort().join("/");
+}
+
+// Scan all eight readings, counting a palindrome on one path only once.
+function scan(grid:string[][], words:string[], placements:WordPlacement[]) {
+  const seen=new Set(placements.map(pathKey));
+  const matches:WordPlacement[]=[];
+  const byFirst=new Map<string,string[]>();
+  for(const word of words) byFirst.set(word[0],[...(byFirst.get(word[0])??[]),word]);
+  grid.forEach((line,r)=>line.forEach((letter,c)=>{
+    for(const word of byFirst.get(letter)??[]) for(const d of Object.values(vectors)){
+      let i=1;
+      while(i<word.length && grid[r+i*d.row]?.[c+i*d.column]===word[i]) i++;
+      if(i!==word.length) continue;
+      const cells=Array.from(word,(_,j)=>({row:r+j*d.row,column:c+j*d.column}));
+      const p={word,cells,start:cells[0],end:cells[cells.length-1]};
+      const key=pathKey(p);
+      if(!seen.has(key)){seen.add(key);matches.push(p);}
+    }
+  }));
+  return matches;
+}
+
 export function generateWordSearch(options: WordSearchOptions): WordSearchResult {
-  if (options.rows < 5 || options.columns < 5 || options.rows > 40 || options.columns > 40) throw new Error("Grid dimensions must be between 5 and 40.");
+  if (!options.seed.trim()) throw new Error("Enter a seed.");
+  if (!Number.isInteger(options.rows)||!Number.isInteger(options.columns)||options.rows < 5 || options.columns < 5 || options.rows > 40 || options.columns > 40) throw new Error("Grid dimensions must be between 5 and 40.");
   const labels = wordLabels(options.words);
   const words = [...labels.keys()];
   if (!words.length) throw new Error("Add at least one word.");
@@ -62,21 +89,46 @@ export function generateWordSearch(options: WordSearchOptions): WordSearchResult
   if (!options.directions.length) throw new Error("Select at least one direction.");
   const longest = Math.max(options.rows, options.columns);
   if (words.some(w => w.length > longest)) throw new Error(`Every word must fit within ${longest} cells.`);
+  if(!options.allowOverlap && words.join("").length>options.rows*options.columns)
+    throw new Error("Too many letters. Increase the grid or enable overlap.");
+  const blocked=normalizeWords(options.blocked??[]);
+  if(blocked.some(b=>words.some(w=>w.includes(b)||[...w].reverse().join("").includes(b))))
+    throw new Error("A listed word contains a blocked term. Edit the list or filter.");
+  const originals=new Map<string,string>();
+  for(const raw of options.words){
+    const label=raw.trim().replace(/\s+/g," ");
+    const key=label.toUpperCase().replaceAll(" ","");
+    if(!originals.has(key)) originals.set(key,label);
+  }
   const rng = new SeededRandom(options.seed);
   const grid = Array.from({ length: options.rows }, () => Array(options.columns).fill(""));
   const ordered = [...words].sort((a, b) => b.length - a.length);
   const placed: WordPlacement[] = [];
+  let budget=2_000_000;
   const candidates = (word: string) => {
+    budget-=options.rows*options.columns*options.directions.length*(options.allowReverse?2:1);
+    if(budget<0) throw new Error("Search limit reached. Try a larger grid or more directions.");
     const list: { cells: Point[]; letters: string }[] = [];
     for (const direction of options.directions) for (const reversed of options.allowReverse ? [false, true] : [false]) {
       const letters = reversed ? [...word].reverse().join("") : word;
       const delta = vectors[direction];
       for (let row = 0; row < options.rows; row++) for (let column = 0; column < options.columns; column++) {
+        const last=word.length-1;
+        if(!grid[row+last*delta.row] || column+last*delta.column<0 || column+last*delta.column>=options.columns) continue;
         const cells = [...letters].map((_, index) => ({ row: row + delta.row * index, column: column + delta.column * index }));
         if (cells.every((p, i) => p.row >= 0 && p.row < options.rows && p.column >= 0 && p.column < options.columns && (!grid[p.row][p.column] || (options.allowOverlap && grid[p.row][p.column] === letters[i])))) list.push({ cells, letters });
       }
     }
-    return rng.shuffle(list);
+    const shuffled=rng.shuffle(list);
+    if(!options.level || options.level==="easy") return shuffled;
+    const rank=(p:typeof list[number])=>{
+      const a=p.cells[0], b=p.cells[p.cells.length-1];
+      const backwards=b.column<a.column || (b.column===a.column&&b.row<a.row);
+      const diagonal=a.column!==b.column && a.row!==b.row;
+      const overlap=p.cells.some(c=>grid[c.row][c.column]);
+      return Number(diagonal && placed.length%3===0)+Number(options.level==="hard" && backwards && placed.length%2===0)+Number(overlap && placed.length% (options.level==="hard"?2:4)===1);
+    };
+    return shuffled.map(p=>({p,score:rank(p)})).sort((a,b)=>b.score-a.score).map(x=>x.p);
   };
   const solve = (index: number): boolean => {
     if (index === ordered.length) return true;
@@ -92,22 +144,55 @@ export function generateWordSearch(options: WordSearchOptions): WordSearchResult
     return false;
   };
   if (!solve(0)) throw new Error("These words cannot fit with the selected settings. Try a larger grid or more directions.");
+  const fixed=grid.map(row=>row.map(Boolean));
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   grid.forEach(row => row.forEach((value, i) => { if (!value) row[i] = alphabet[rng.int(alphabet.length)]; }));
-  return { type: "wordSearch", grid, placements: placed, requestedWords: words, displayWords: [...labels.values()], seed: options.seed };
+  const terms=[...words,...blocked];
+  let extras=scan(grid,terms,placed);
+  for(let round=0;!options.legacy&&round<24;round++){
+    let changed=false;
+    for(const hit of extras){
+      const cell=hit.cells.find(p=>!fixed[p.row][p.column]);
+      if(!cell) continue;
+      grid[cell.row][cell.column]=alphabet[rng.int(26)];
+      changed=true;
+    }
+    if(!changed) break;
+    extras=scan(grid,terms,placed);
+  }
+  if(extras.some(p=>blocked.includes(p.word))) throw new Error("Blocked term in grid. Try a new seed.");
+  return { type: "wordSearch", extras, originals:words.map(w=>originals.get(w)!), grid, placements: placed, requestedWords: words, displayWords: [...labels.values()], seed: options.seed };
 }
 
 export function validateWordSearch(puzzle: WordSearchResult): ValidationReport {
   const rows = puzzle.grid.length, columns = puzzle.grid[0]?.length ?? 0;
   const dimensions = rows > 0 && puzzle.grid.every(row => row.length === columns);
   const letters = puzzle.grid.flat().every(cell => /^[A-Z]$/.test(cell));
-  const coordinates = puzzle.placements.every(p => p.cells.every((cell, i) => puzzle.grid[cell.row]?.[cell.column] === p.word[i]));
-  const allPlaced = puzzle.requestedWords.every(word => puzzle.placements.some(p => p.word === word));
+  const hits=[...puzzle.placements,...puzzle.extras];
+  const coordinates = hits.every(p=>{
+    if(!p.cells.length || p.cells.length!==p.word.length) return false;
+    const dr=Math.sign(p.end.row-p.start.row), dc=Math.sign(p.end.column-p.start.column);
+    return Number.isInteger(p.start.row)&&Number.isInteger(p.start.column)&&(p.word.length===1 || dr!==0 || dc!==0) && p.cells.every(({row,column},i)=>
+      row===p.start.row+i*dr && column===p.start.column+i*dc &&
+      (i!==p.word.length-1 || row===p.end.row && column===p.end.column) &&
+      puzzle.grid[row]?.[column]===p.word[i]);
+  });
+  const actual=scan(puzzle.grid,puzzle.requestedWords,[]);
+  const keys=new Set(hits.map(pathKey));
+  const allPlaced=actual.length===hits.length && keys.size===hits.length && actual.every(p=>keys.has(pathKey(p))) &&
+    puzzle.requestedWords.length===puzzle.placements.length && puzzle.requestedWords.every(w=>puzzle.placements.some(p=>p.word===w));
+  const used=new Set(hits.flatMap(p=>p.cells.map(c=>c.row*40+c.column))).size;
+  const count=(test:(a:Point,b:Point)=>boolean)=>puzzle.placements.filter(p=>test(p.start,p.end)).length;
   const items = [
     { label: "Grid size", value: `${rows} × ${columns}`, ok: dimensions },
     { label: "Total cells", value: String(rows * columns), ok: dimensions },
     { label: "Words placed", value: `${puzzle.placements.length} of ${puzzle.requestedWords.length}`, ok: allPlaced },
     { label: "Blank cells", value: String(puzzle.grid.flat().filter(c => !c).length), ok: letters },
+    {label:"Additional matches",value:puzzle.extras.length?Array.from(new Set(puzzle.extras.map(p=>p.word))).join(", "):"None",ok:allPlaced},
+    {label:"Grid used",value:Math.round(100*used/(rows*columns))+"%",ok:true},
+    {label:"Across / down / diagonal",value:[count((a,b)=>a.row===b.row),count((a,b)=>a.column===b.column&&a.row!==b.row),count((a,b)=>a.row!==b.row&&a.column!==b.column)].join(" / "),ok:true},
+    {label:"Reversed",value:String(count((a,b)=>b.column<a.column||b.column===a.column&&b.row<a.row)),ok:true},
+    {label:"Shared cells",value:String(puzzle.placements.flatMap(p=>p.cells).length-new Set(puzzle.placements.flatMap(p=>p.cells.map(c=>c.row*40+c.column))).size),ok:true},
     { label: "Answer coordinates", value: coordinates ? "Verified" : "Mismatch", ok: coordinates }
   ];
   return { valid: items.every(i => i.ok), items };

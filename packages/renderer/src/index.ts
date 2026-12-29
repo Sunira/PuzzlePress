@@ -1,7 +1,14 @@
 import type { MazeResult, QRCodeResult, WordSearchResult, QRIcon } from "@puzzle-press/puzzle-engine";
 import { renderQrIcon } from "./qr-icons";
 export { QR_ICON_OPTIONS } from "./qr-icons";
-export type WorksheetOptions = { wallWidth?: number; routeWidth?: number; labels?: boolean; title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean; puzzleOnly?: boolean };
+import { SeededRandom } from "@puzzle-press/puzzle-engine";
+export type WordDesign={
+  bank:"list"|"count"|"hidden"; columns:number; order:"input"|"alphabetical"|"shuffle";
+  boxes:boolean; bankSize:number; casing:"upper"|"lower"|"original"; lower:boolean;
+  font:"Arial"|"Verdana"|"monospace"|"OpenDyslexic"; size:number; bold:boolean; spacing:number; margin:number;
+  lines:boolean; stripes:boolean; answer:"highlight"|"outline"|"strike"|"multi"|"contrast";
+};
+export type WorksheetOptions = { focusWord?:number; design?:WordDesign; wallWidth?: number; routeWidth?: number; labels?: boolean; title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean; puzzleOnly?: boolean };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const palettes: Record<string, { accent: string; pale: string; ink: string }> = {
   classroom: { accent: "#145c52", pale: "#e8f4ef", ink: "#17332f" }, ocean: { accent: "#146b8c", pale: "#e5f4f7", ink: "#17344a" },
@@ -15,8 +22,7 @@ function customPalette(accent: string) {
 }
 const longWordThreshold = 20;
 const maxWordListRows = 10;
-const wordListLineHeight = 20;
-const wordListGap = 28;
+
 
 export function getWordListLayout(words: readonly string[]) {
   const longestWord = words.reduce((longest, word) => word.length > longest.length ? word : longest, "");
@@ -54,28 +60,47 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     puzzleSvg = `<rect x="${qx}" y="${qy}" width="${qrSize}" height="${qrSize}" fill="${puzzle.options.background}"/><g fill="${puzzle.options.foreground}" shape-rendering="crispEdges">${modules}</g>${icon}`;
     footer = `<text x="${width/2}" y="${qy+qrSize+35}" text-anchor="middle" font-size="13" fill="${color.ink}" letter-spacing="1">SCAN TO OPEN</text>`;
   } else if (puzzle.type === "wordSearch") {
-    const wordList = getWordListLayout(puzzle.requestedWords);
-    if (puzzle.requestedWords.length > wordList.maxWords) {
-      throw new Error(`This worksheet fits up to ${wordList.maxWords} words.`);
-    }
-    const lastWordBaseline = height - (options.puzzleOnly ? 48 : 72);
-    const wordListHeight = wordListGap + Math.max(0, wordList.rowCount - 1) * wordListLineHeight;
-    const wordGridSize = Math.min(boxSize, lastWordBaseline - bodyTop - wordListHeight);
-    const cell = wordGridSize / Math.max(puzzle.grid.length, puzzle.grid[0].length), gridW = cell * puzzle.grid[0].length, gridH = cell * puzzle.grid.length, gx = (width - gridW) / 2;
-    const highlights = options.answerKey ? puzzle.placements.map(p => { const a = p.cells[0], b = p.cells[p.cells.length - 1]; return `<line x1="${gx+(a.column+.5)*cell}" y1="${bodyTop+(a.row+.5)*cell}" x2="${gx+(b.column+.5)*cell}" y2="${bodyTop+(b.row+.5)*cell}" stroke="${color.accent}" stroke-width="${cell*.55}" stroke-linecap="round" opacity=".25"/>`; }).join("") : "";
-    const letters = puzzle.grid.flatMap((row,r)=>row.map((letter,c)=>`<text x="${gx+(c+.5)*cell}" y="${bodyTop+(r+.67)*cell}" text-anchor="middle" font-size="${cell*.5}" font-weight="600">${letter}</text>`)).join("");
-    puzzleSvg = `${highlights}<g fill="${color.ink}" font-family="Arial,sans-serif">${letters}</g>`;
-    const wordListMargin = 56;
-    const columnWidth = (width - wordListMargin * 2) / wordList.columns;
-    const wordLabels = puzzle.displayWords.map((word, index) => {
-      const column = index % wordList.columns;
-      const row = Math.floor(index / wordList.columns);
-      const wordX = wordListMargin + (column + .5) * columnWidth;
-      const wordY = bodyTop + gridH + wordListGap + row * wordListLineHeight;
-      const fit = word.length * 8 > columnWidth - 12 ? ` textLength="${columnWidth - 12}" lengthAdjust="spacingAndGlyphs"` : "";
-      return `<text x="${wordX}" y="${wordY}"${fit}>${esc(word)}</text>`;
+    const d=options.design;
+    const columns=d?.columns || getWordListLayout(puzzle.displayWords).columns;
+    const bank=d?.bank??"list", fontSize=d?.bankSize??13;
+    const rowHeight=fontSize+7;
+    const rowCount=bank==="list"?Math.ceil(puzzle.displayWords.length/columns):bank==="count"?1:0;
+    const margin=d?.margin??56;
+    const side=Math.min(boxSize,width-2*margin,height-bodyTop-76-rowCount*rowHeight);
+    const baseCell=side/Math.max(puzzle.grid.length,puzzle.grid[0].length);
+    const cell=baseCell*Math.min(1,d?.spacing??1);
+    const gridW=cell*puzzle.grid[0].length,gridH=cell*puzzle.grid.length,gx=(width-gridW)/2;
+    const style=options.highContrast?"contrast":d?.answer??"highlight";
+    const colors=["#275ec6","#ae4825","#0c7760","#8437ac","#a22b5c","#766101"];
+    const highlights=[...puzzle.placements,...puzzle.extras].map(p=>{
+      const i=puzzle.requestedWords.indexOf(p.word);
+      const a=p.start,b=p.end,x=gx+(a.column+.5)*cell,y=bodyTop+(a.row+.5)*cell;
+      const dx=b.column-a.column,dy=b.row-a.row;
+      const stroke=style==="contrast"?"#000":style==="multi"?colors[i%colors.length]:mazeInk(color.accent);
+      const outline=style==="outline"||style==="contrast";
+      const h=cell*.84;
+      return `<rect ${options.focusWord!==undefined&&i!==options.focusWord?'class="other-hit"':""} data-hit="${i}" transform="translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})" x="${-h/2}" y="${style==="strike"?-cell*.05:-h/2}" width="${cell*Math.hypot(dx,dy)+h}" height="${style==="strike"?cell*.1:h}" rx="${h/2}" fill="${outline?"none":stroke}" stroke="${outline?stroke:"none"}" stroke-width="${cell*.06}" opacity="${options.answerKey?outline?1:style==="strike" ? .9 : .32:0}"/>`;
     }).join("");
-    footer = `<g aria-label="Word list" text-anchor="middle" font-family="monospace" font-size="13" fill="${color.ink}">${wordLabels}</g>`;
+    const background=puzzle.grid.map((row,r)=>row.map((_,c)=>
+      `<rect x="${gx+c*cell}" y="${bodyTop+r*cell}" width="${cell}" height="${cell}" fill="${d?.stripes&&r%2?"#f1f2f2":"none"}" stroke="${d?.lines?"#cdd2d1":"none"}" stroke-width=".65"/>`).join("")).join("");
+    const letters=puzzle.grid.flatMap((row,r)=>row.map((letter,c)=>
+      `<text x="${gx+(c+.5)*cell}" y="${bodyTop+(r+.5)*cell}" dy=".34em" text-anchor="middle" font-size="${baseCell*(d?.size??.5)/Math.max(1,d?.spacing??1)}" font-weight="${d?.bold===false?400:600}">${d?.lower?letter.toLowerCase():letter}</text>`)).join("");
+    const visible=options.answerKey||options.focusWord!==undefined?highlights:"";
+    puzzleSvg=(d?.lines||d?.stripes?background:"")+(style==="strike"?"":visible)+
+      `<g fill="${color.ink}" font-family="${d?.font??"Arial"},Verdana,sans-serif">${letters}</g>`+(style==="strike"?visible:"");
+    let ids=puzzle.displayWords.map((_,i)=>i);
+    if(d?.order==="alphabetical") ids.sort((a,b)=>puzzle.displayWords[a].localeCompare(puzzle.displayWords[b]));
+    if(d?.order==="shuffle") ids=new SeededRandom(puzzle.seed).shuffle(ids);
+    const col=(width-2*margin)/columns;
+    const labels=ids.map((id,i)=>{
+      const label=d?.casing==="original"?puzzle.originals[id]:d?.casing==="lower"?puzzle.displayWords[id].toLowerCase():puzzle.displayWords[id];
+      const w=Math.min(col-12-(d?.boxes?18:0),label.length*fontSize*.61);
+      const x=margin+(i%columns+.5)*col+(d?.boxes?8:0);
+      const y=bodyTop+gridH+28+Math.floor(i/columns)*rowHeight;
+      const box=d?.boxes?`<rect x="${x-w/2-16}" y="${y-10}" width="10" height="10" fill="none" stroke="${color.ink}"/>`:"";
+      return `${box}<text data-word="${id}" x="${x}" y="${y}" textLength="${w}" lengthAdjust="spacingAndGlyphs">${esc(label)}</text>`;
+    }).join("");
+    footer=`<g aria-label="Word list" text-anchor="middle" font-family="monospace" font-size="${fontSize}" fill="${color.ink}">${bank==="list"?labels:bank==="count"?`<text x="${width/2}" y="${bodyTop+gridH+28}">Find ${ids.length} ${ids.length===1?"word":"words"}</text>`:""}</g>`;
   } else {
     const size = Math.min(boxSize,width-192,options.labels?boxSize-68:boxSize);
     const cell = size / Math.max(puzzle.rows, puzzle.columns), gridW = cell*puzzle.columns, gridH=cell*puzzle.rows;
@@ -97,7 +122,8 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     puzzleSvg = `${path}<g stroke="${color.ink}" stroke-width="${Math.min(6,Math.max(1.5,cell*.1))*(options.wallWidth??1)}" stroke-linecap="square">${walls}</g><g aria-label="Start">${startMarker}</g><g aria-label="Finish">${finishMarker}</g>`;
   }
   const fallbackTitle = puzzle.type === "qrCode" ? "QR Code" : puzzle.type === "maze" ? "Maze" : "Word Search";
-  const pageChrome = options.puzzleOnly ? "" : `<rect x="28" y="28" width="${width-56}" height="${height-56}" rx="18" fill="none" stroke="${color.accent}" stroke-width="3"/><rect x="48" y="46" width="${width-96}" height="112" rx="14" fill="${color.pale}"/><text x="${width/2}" y="91" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="${color.ink}">${esc(options.title || fallbackTitle)}</text><text x="${width/2}" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="${color.ink}">${esc(options.instructions)}</text>`;
+  const fit=(text:string,size:number)=>puzzle.type==="wordSearch"&&text.length*size*1.25>width-128?`textLength="${Math.min(width-128,text.length*size*.6)}" lengthAdjust="spacingAndGlyphs"`:"";
+  const pageChrome = options.puzzleOnly ? "" : `<rect x="28" y="28" width="${width-56}" height="${height-56}" rx="18" fill="none" stroke="${color.accent}" stroke-width="3"/><rect x="48" y="46" width="${width-96}" height="112" rx="14" fill="${color.pale}"/><text x="${width/2}" y="91" text-anchor="middle" ${fit(options.title,30)} font-family="Georgia,serif" font-size="30" font-weight="700" fill="${color.ink}">${esc(options.title || fallbackTitle)}</text><text x="${width/2}" y="120" ${fit(options.instructions,14)} text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="${color.ink}">${esc(options.instructions)}</text>`;
   const branding = options.puzzleOnly ? "" : `<text x="${width/2}" y="${height-42}" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="${color.ink}" opacity=".65">${options.answerKey ? "ANSWER KEY • " : ""}Made with Puzzle Press</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${options.answerKey?"Answer key":"Student worksheet"}"><rect width="100%" height="100%" fill="white"/>${pageChrome}${puzzleSvg}${footer}${branding}</svg>`;
 }

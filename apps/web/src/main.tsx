@@ -1,7 +1,9 @@
+import {initial, schema, rules, runSearch, split, type Design} from "./words";
+import {WordControls} from "./WordControls";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Check, ChevronDown, CircleAlert, Download, FileDown, Maximize2, Minimize2, Grid3X3, KeyRound, QrCode, Route, Printer, RefreshCw, Save, Shuffle,  Upload } from "lucide-react";
-import { mazeStats, generateMaze, generateQRCode, generateWordSearch, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { Check, ChevronDown, CircleAlert, Download, FileDown, Maximize2, Minimize2, Grid3X3, KeyRound, QrCode, Route, Printer, Save, Shuffle,  Upload } from "lucide-react";
+import { mazeStats, generateMaze, generateQRCode, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
 import { getWordListLayout, renderWorksheet } from "@puzzle-press/renderer";
 import { worksheetsToPdf, downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
@@ -32,14 +34,14 @@ const MazeSettings = z.object({
 type MazeSettings = z.infer<typeof MazeSettings>;
 const defaultMaze:MazeSettings = {style:"mixed", entrance:"vertical", wallWidth:1, routeWidth:1, labels:false, legacy:false};
 const validSize = (n:number) => Number.isInteger(n) && n>=5 && n<=50;
-const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ maze:MazeSettings.optional(), rows:z.number().int().min(5).max(50), columns:z.number().int().min(5).max(50), seed:z.string().transform(v=>v.trim()?v:"cosmic-42"), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
+const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ design:schema.optional(), maze:MazeSettings.optional(), rows:z.number().int().min(5).max(50), columns:z.number().int().min(5).max(50), seed:z.string().transform(v=>v.trim()?v:"cosmic-42"), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
 const LEGACY_THEME_COLORS = { classroom:"#145c52", ocean:"#146b8c", space:"#5946a8", garden:"#5f772b" } as const;
 const LOCAL_STORAGE_KEY = "puzzle-press:current-project";
 const LocalProjectSchema = ProjectSchema.extend({ preview: z.enum(["puzzle","answer","validation"]).optional() });
-type WorkspaceSnapshot = { maze:MazeSettings; kind: Kind; rows: number; columns: number; seed: string; difficulty: "easy"|"medium"|"hard"; words: string; title: string; instructions: string; accentColor: string; startIcon: QRIcon; endIcon: QRIcon; pageSize: "letter"|"a4"; highContrast: boolean; puzzleOnly: boolean; preview: Preview; qr: QRSettings };
+type WorkspaceSnapshot = { design:Design; maze:MazeSettings; kind: Kind; rows: number; columns: number; seed: string; difficulty: "easy"|"medium"|"hard"; words: string; title: string; instructions: string; accentColor: string; startIcon: QRIcon; endIcon: QRIcon; pageSize: "letter"|"a4"; highContrast: boolean; puzzleOnly: boolean; preview: Preview; qr: QRSettings };
 const LEGACY_MAZE_ICON_MAP: Record<string,QRIcon> = {"★":"star","▶":"plane","●":"circleGauge","◆":"mapPin","⌂":"hotel","⚑":"mapPin","✓":"mapPinCheck"};
 const normalizeMazeIcon = (icon:string|undefined,fallback:QRIcon):QRIcon => LEGACY_MAZE_ICON_MAP[icon || ""] || (QR_ICON_IDS.includes(icon as QRIcon) ? icon as QRIcon : fallback);
-const DEFAULT_WORKSPACE: WorkspaceSnapshot = { maze:defaultMaze, kind:"wordSearch", rows:20, columns:20, seed:"cosmic-42", difficulty:"medium", words:DEFAULT_WORDS, title:"Cosmic Word Quest", instructions:"Find every hidden word in the grid below.", accentColor:"#5946a8", startIcon:"star", endIcon:"mapPinCheck", pageSize:"letter", highContrast:false, puzzleOnly:false, preview:"puzzle", qr:DEFAULT_QR_SETTINGS };
+const DEFAULT_WORKSPACE: WorkspaceSnapshot = { design:initial, maze:defaultMaze, kind:"wordSearch", rows:20, columns:20, seed:"cosmic-42", difficulty:"medium", words:DEFAULT_WORDS, title:"Cosmic Word Quest", instructions:"Find every hidden word in the grid below.", accentColor:"#5946a8", startIcon:"star", endIcon:"mapPinCheck", pageSize:"letter", highContrast:false, puzzleOnly:false, preview:"puzzle", qr:DEFAULT_QR_SETTINGS };
 function loadWorkspace(): WorkspaceSnapshot {
   if (typeof window === "undefined") return { ...DEFAULT_WORKSPACE };
   try {
@@ -47,7 +49,7 @@ function loadWorkspace(): WorkspaceSnapshot {
     if (!stored) return { ...DEFAULT_WORKSPACE };
     const project = LocalProjectSchema.parse(JSON.parse(stored));
     const settings = project.settings;
-    return { maze:settings.maze??{...defaultMaze,legacy:project.kind==="maze"}, kind:project.kind, rows:settings.rows, columns:settings.columns, seed:settings.seed, difficulty:settings.difficulty, words:settings.words, title:settings.title, instructions:settings.instructions, accentColor:settings.accentColor || LEGACY_THEME_COLORS[settings.theme || "classroom"], startIcon:normalizeMazeIcon(settings.startIcon,"star"), endIcon:normalizeMazeIcon(settings.endIcon,"mapPinCheck"), pageSize:settings.pageSize, highContrast:settings.highContrast, puzzleOnly:settings.puzzleOnly || false, preview:project.preview || "puzzle", qr:settings.qr || DEFAULT_QR_SETTINGS };
+    return { design:settings.design??{...initial,legacy:project.kind==="wordSearch"}, maze:settings.maze??{...defaultMaze,legacy:project.kind==="maze"}, kind:project.kind, rows:settings.rows, columns:settings.columns, seed:settings.seed, difficulty:settings.difficulty, words:settings.words, title:settings.title, instructions:settings.instructions, accentColor:settings.accentColor || LEGACY_THEME_COLORS[settings.theme || "classroom"], startIcon:normalizeMazeIcon(settings.startIcon,"star"), endIcon:normalizeMazeIcon(settings.endIcon,"mapPinCheck"), pageSize:settings.pageSize, highContrast:settings.highContrast, puzzleOnly:settings.puzzleOnly || false, preview:project.preview || "puzzle", qr:settings.qr || DEFAULT_QR_SETTINGS };
   } catch {
     return { ...DEFAULT_WORKSPACE };
   }
@@ -71,13 +73,18 @@ function App() {
   const [batchError,setBatchError]=useState("");
   const [playing,setPlaying]=useState(false);
   const paperRef=useRef<HTMLDivElement>(null);
+  const [design,setDesign]=useState(initialWorkspace.design);
+  const [reveal,setReveal]=useState(-1);
+  const [hover,setHover]=useState(-1);
+  const [sequence,setSequence]=useState(false);
   const [maze,setMaze]=useState(initialWorkspace.maze);
   const invalidMaze=kind==="maze" && (!validSize(rows)||!validSize(columns)||!seed.trim());
+  const searchOptions={rows,columns,words:split(words),seed,...rules(design,difficulty)};
   const generationKey = JSON.stringify(kind === "qrCode" ? [kind,qr] :
-    [kind,rows,columns,seed,kind === "wordSearch" ? [words,difficulty] : [difficulty,maze.style,maze.entrance,maze.legacy]]);
+    [kind,rows,columns,seed,kind === "wordSearch" ? [searchOptions,difficulty,design.custom] : [difficulty,maze.style,maze.entrance,maze.legacy]]);
   const pending = generationKey !== generatedKey;
-  const settings=useMemo(()=>({maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr}),[maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr]);
-  const normalizedWords = useMemo(() => normalizeWords(words.split(/\n|,/)), [words]);
+  const settings=useMemo(()=>({design,maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr}),[design,maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr]);
+  const normalizedWords = useMemo(() => normalizeWords(split(words)), [words]);
   const wordList = useMemo(() => getWordListLayout(normalizedWords), [normalizedWords]);
   const maxWordLength = Math.min(40, Math.max(5, rows, columns));
   const wordListIssues: string[] = [];
@@ -92,7 +99,29 @@ function App() {
     const excess = normalizedWords.length - wordList.maxWords;
     wordListIssues.push(`Remove ${excess} ${excess === 1 ? "word" : "words"} to fit the worksheet.`);
   }
-  const invalidWordList = kind === "wordSearch" && wordListIssues.length > 0;
+  const badDimensions=![rows,columns].every(n=>Number.isInteger(n)&&n>=5&&n<=40);
+  if(!searchOptions.directions.length)wordListIssues.push("Choose at least one direction.");
+  if(!searchOptions.allowOverlap && normalizedWords.join("").length>rows*columns)wordListIssues.push("Too many letters. Increase the size or enable overlap.");
+  if(searchOptions.blocked.some(w=>!/^[A-Z]{2,40}$/.test(w))||searchOptions.blocked.length>99)wordListIssues.push("Use up to 90 additional terms of 2–40 letters.");
+  const invalidSettings=kind==="wordSearch" && (badDimensions||!seed.trim());
+  const invalidWordList = kind === "wordSearch" && (wordListIssues.length > 0 || invalidSettings);
+  useEffect(()=>{
+    if(kind!=="wordSearch")return;
+    setReveal(-1);setHover(-1);setSequence(false);
+    setError("");
+    if(invalidWordList){setBusy(false);return;}
+    const controller=new AbortController();
+    setBusy(true);
+    const timer=setTimeout(()=>{
+      runSearch(searchOptions,controller.signal).then(({puzzle,report})=>{
+        if(controller.signal.aborted)return;
+        setPuzzle(puzzle);setReport({...report,items:[{label:"Difficulty",value:design.custom?"Custom":difficulty,ok:true},...report.items]});setGeneratedKey(generationKey);
+      }).catch(e=>{
+        if(!controller.signal.aborted){setError(e.message);setReport(null)}
+      }).finally(()=>{if(!controller.signal.aborted)setBusy(false)});
+    },240);
+    return ()=>{clearTimeout(timer);controller.abort()};
+  },[kind,kind==="wordSearch"?generationKey:null,generationRequest,invalidWordList]);
   const generate = () => {
     if (invalidWordList || invalidMaze) {setBusy(false);return;}
     setBusy(true);
@@ -100,17 +129,14 @@ function App() {
     return requestAnimationFrame(() => {
       try {
         let next: Puzzle;
-        if (kind === "wordSearch") {
-          const directions = difficulty === "easy" ? ["horizontal", "vertical"] as const : ["horizontal", "vertical", "diagonalDown", "diagonalUp"] as const;
-          next = generateWordSearch({ rows, columns, words: words.split(/\n|,/), directions: [...directions], allowOverlap: difficulty !== "easy", allowReverse: difficulty === "hard", seed });
-        } else if (kind === "maze") {
+        if (kind === "maze") {
           next = generateMaze(rows, columns, seed, maze.legacy ? undefined : {...maze,difficulty});
         } else {
           next = generateQRCode(qr);
         }
         setPuzzle(next);
         setGeneratedKey(generationKey);
-        setReport(next.type === "maze" ? validateMaze(next) : next.type === "wordSearch" ? validateWordSearch(next) : validateQRCode(next));
+        setReport(next.type === "maze" ? validateMaze(next) : validateQRCode(next));
       } catch (e) {
         setPuzzle(null);
         setReport(null);
@@ -121,7 +147,7 @@ function App() {
     });
   };
   useEffect(() => {
-    if (kind === "qrCode") return;
+    if (kind !== "maze") return;
     const frame = generate();
     return () => { if (frame !== undefined) cancelAnimationFrame(frame); };
   }, [kind,generationRequest,kind==="maze"?generationKey:null]);
@@ -134,8 +160,22 @@ function App() {
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [kind,qr,generationRequest]);
-  useEffect(()=>{if(invalidMaze)return;try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
-  const svg=useMemo(()=>puzzle && !invalidWordList && !invalidMaze?renderWorksheet(puzzle,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[maze,puzzle,invalidMaze,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
+  useEffect(()=>{if(invalidMaze||invalidWordList||kind==="wordSearch"&&(pending||!report?.valid))return;try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview,pending,report,invalidWordList]);
+  const svg=useMemo(()=>puzzle && !invalidMaze?renderWorksheet(puzzle,{...maze,design,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[design,maze,puzzle,invalidMaze,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
+  const focused=hover>=0?hover:reveal;
+  const viewSvg=useMemo(()=>{
+    if(puzzle?.type!=="wordSearch"||focused<0||preview==="validation")return svg;
+    return renderWorksheet(puzzle,{design,title,instructions,accentColor,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly,focusWord:focused});
+  },[svg,focused,puzzle,preview,design,title,instructions,accentColor,pageSize,highContrast,puzzleOnly]);
+  useEffect(()=>{
+    if(!sequence || puzzle?.type!=="wordSearch")return;
+    const timer=setTimeout(()=>{
+      if(reveal+1>=puzzle.displayWords.length){setSequence(false);setReveal(-1)}
+      else setReveal(reveal+1);
+    },1200);
+    return ()=>clearTimeout(timer);
+  },[sequence,reveal,puzzle]);
+  useEffect(()=>{setSequence(false);setReveal(-1);setHover(-1)},[preview]);
   const safe = !invalidMaze && !pending && !busy && report?.valid && puzzle && !invalidWordList;
   useEffect(()=>{
     if (!playing) return;
@@ -149,18 +189,41 @@ function App() {
   },[playing,preview,svg,safe,puzzle]);
   const fallbackFilename=kind==="qrCode"?"qr-code":kind==="maze"?"maze":"word-search";
   const filename=`${title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"")||fallbackFilename}${preview==="answer"?"-answer-key":""}`;
-  const generateLabel=kind==="qrCode"?"Generate QR code":kind==="maze"?"Generate maze":"Generate word search";
+
   const saveProject=()=>downloadText(JSON.stringify({version:1,kind,settings},null,2),`${filename}.json`,"application/json");
-  const loadProject=async(file:File)=>{try{const data=ProjectSchema.parse(JSON.parse(await file.text()));if(data.kind!==kind) drafts.current[kind]={kind,...settings,preview};setPreview('puzzle');setKind(data.kind);setMaze(data.settings.maze??{...defaultMaze,legacy:data.kind==="maze"});setRows(data.settings.rows);setColumns(data.settings.columns);setSeed(data.settings.seed);setDifficulty(data.settings.difficulty);setWords(data.settings.words);setTitle(data.settings.title);setInstructions(data.settings.instructions);setAccentColor(data.settings.accentColor || LEGACY_THEME_COLORS[data.settings.theme || "classroom"]);setStartIcon(normalizeMazeIcon(data.settings.startIcon,"star"));setEndIcon(normalizeMazeIcon(data.settings.endIcon,"mapPinCheck"));setPageSize(data.settings.pageSize);setHighContrast(data.settings.highContrast);setPuzzleOnly(data.settings.puzzleOnly || false);setQr(data.settings.qr || DEFAULT_QR_SETTINGS);setPuzzle(null);setReport(null);setError("");setGenerationRequest(request=>request+1);}catch{setError("That project file is invalid or unsupported.");}};
+  const loadProject=async(file:File)=>{try{const data=ProjectSchema.parse(JSON.parse(await file.text()));if(data.kind!==kind) drafts.current[kind]={kind,...settings,preview};setPreview('puzzle');setKind(data.kind);setDesign(data.settings.design??{...initial,legacy:data.kind==="wordSearch"});setMaze(data.settings.maze??{...defaultMaze,legacy:data.kind==="maze"});setRows(data.settings.rows);setColumns(data.settings.columns);setSeed(data.settings.seed);setDifficulty(data.settings.difficulty);setWords(data.settings.words);setTitle(data.settings.title);setInstructions(data.settings.instructions);setAccentColor(data.settings.accentColor || LEGACY_THEME_COLORS[data.settings.theme || "classroom"]);setStartIcon(normalizeMazeIcon(data.settings.startIcon,"star"));setEndIcon(normalizeMazeIcon(data.settings.endIcon,"mapPinCheck"));setPageSize(data.settings.pageSize);setHighContrast(data.settings.highContrast);setPuzzleOnly(data.settings.puzzleOnly || false);setQr(data.settings.qr || DEFAULT_QR_SETTINGS);setPuzzle(null);setReport(null);setError("");setGenerationRequest(request=>request+1);}catch{setError("That project file is invalid or unsupported.");}};
   const exportAction=async(type:"svg"|"png"|"jpeg"|"pdf")=>{if(!safe)return;if(type==="svg")downloadSvg(svg,`${filename}.svg`);if(type==="png")await svgToPng(svg,`${filename}.png`);if(type==="jpeg")await svgToJpeg(svg,`${filename}.jpg`);if(type==="pdf")await svgToPdf(svg,`${filename}.pdf`,pageSize);};
+  const [mixed,setMixed]=useState(false);
+  const batchName=kind==="maze"?"Maze":"Word search";
   async function exportBatch() {
-    if(!safe || puzzle?.type!=="maze" || progress!==null) return;
+    if(!safe || !puzzle || puzzle.type==="qrCode" || progress!==null) return;
     const first=puzzle;
     const abort=new AbortController();
     batchAbort.current=abort;
     setBatchError("");
     setProgress(0);
-    function* pages() {
+    async function* wordPages(firstWord:WordSearchResult) {
+      const used=new Set<string>();
+      const pack:{result:WordSearchResult;label:string}[]=[];
+      for(let i=0;i<count;i++){
+        const level=(["easy","medium","hard"] as const)[i%3];
+        const options=mixed?{...searchOptions,...rules({...design,custom:false,legacy:false},level)}:searchOptions;
+        const label=mixed?level:design.custom?"custom":difficulty;
+        for(let attempt=0;attempt<10;attempt++){
+          const candidate=!mixed&&!i?firstWord:(await runSearch({...options,seed:seed+"-"+(i+1)+"-"+attempt},abort.signal)).puzzle;
+          const signature=JSON.stringify(candidate.placements.map(p=>p.cells).sort((a,b)=>a[0].row-b[0].row||a[0].column-b[0].column));
+          if(!used.has(signature)){
+            used.add(signature);
+            pack.push({result:candidate,label});
+            yield render(candidate,i,false,label);
+            break;
+          }
+          if(attempt===9)throw new Error("Not enough distinct layouts. Choose fewer pages or a larger grid.");
+        }
+      }
+      if(keys)for(const [i,item] of pack.entries())yield render(item.result,i,true,item.label);
+    }
+    function* pages(first:MazeResult) {
       const used=new Set<string>();
       const mazes:MazeResult[]=[];
       for(let i=0;i<count;i++) {
@@ -181,13 +244,13 @@ function App() {
       }
       if(keys) for(const [i,m] of mazes.entries()) yield render(m,i,true);
     }
-    function render(m:MazeResult,i:number,answerKey:boolean) {
-      const page=renderWorksheet(m,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey,highContrast,puzzleOnly});
+    function render(m:MazeResult|WordSearchResult,i:number,answerKey:boolean,label="") {
+      const page=renderWorksheet(m,{...maze,design,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey,highContrast,puzzleOnly});
       if(puzzleOnly) return page;
-      return page.replace(/<\/svg>$/,`<text x="52" y="${pageSize==="letter"?1014:1081}" font-family="Arial" font-size="11">Maze ${i+1}</text></svg>`);
+      return page.replace(/<\/svg>$/,`<text x="52" y="${pageSize==="letter"?1014:1081}" font-family="Arial" font-size="11">${batchName} ${i+1} ${label}</text></svg>`);
     }
     try {
-      await worksheetsToPdf(pages(),filename.replace(/-answer-key$/,"")+"-pack.pdf",pageSize,setProgress,abort.signal);
+      await worksheetsToPdf(first.type==="maze"?pages(first):wordPages(first),filename.replace(/-answer-key$/,"")+"-pack.pdf",pageSize,setProgress,abort.signal);
       batchDialog.current?.close();
     } catch(e) {
       if(!abort.signal.aborted) setBatchError(e instanceof Error?e.message:"Could not create the PDF.");
@@ -202,6 +265,7 @@ function App() {
       ...(next === "qrCode" && {title:"Scan Me", instructions:"Scan this QR code with your phone."})
     };
     setKind(next);
+    setDesign(draft.design);
     setMaze(draft.maze);
     setRows(draft.rows);
     setColumns(draft.columns);
@@ -224,15 +288,15 @@ function App() {
     setZoom(false);
   }
   return <div className={`app ${showPreview?"view-preview":"view-edit"} ${highContrast?"contrast":""}`}>
-    <header><div className="brand"><span className="brand-mark"><Grid3X3 size={22}/></span><div><strong>Puzzle Press</strong><small>Worksheet studio</small></div></div><div className="header-actions"><button className="quiet" aria-label="Load project JSON" onClick={()=>fileRef.current?.click()}><Upload/>Load</button><button className="quiet" disabled={invalidMaze} aria-label="Save project JSON" onClick={saveProject}><Save/>Save</button><input ref={fileRef} hidden type="file" accept="application/json" onChange={e=>{const file=e.target.files?.[0];if(file) loadProject(file);e.target.value="";}}/>
+    <header><div className="brand"><span className="brand-mark"><Grid3X3 size={22}/></span><div><strong>Puzzle Press</strong><small>Worksheet studio</small></div></div><div className="header-actions"><button className="quiet" aria-label="Load project JSON" onClick={()=>fileRef.current?.click()}><Upload/>Load</button><button className="quiet" disabled={invalidMaze||invalidWordList||kind==="wordSearch"&&!safe} aria-label="Save project JSON" onClick={saveProject}><Save/>Save</button><input ref={fileRef} hidden type="file" accept="application/json" onChange={e=>{const file=e.target.files?.[0];if(file) loadProject(file);e.target.value="";}}/>
         <button className="export-top" popoverTarget="exports" disabled={!safe}><Download/>Export<ChevronDown/></button>
         <div id="exports" popover="auto" onClick={e=>e.currentTarget.hidePopover()}>
           <button disabled={!safe} onClick={()=>exportAction("pdf")}><FileDown/>PDF document</button>
-          {kind==="maze" && <button disabled={!safe} onClick={()=>{setBatchError("");batchDialog.current?.showModal()}}><FileDown/>Maze pack PDF</button>}
+          {kind!=="qrCode" && <button disabled={!safe} onClick={()=>{setBatchError("");batchDialog.current?.showModal()}}><FileDown/>{batchName} pack PDF</button>}
           <button disabled={!safe} onClick={()=>exportAction("svg")}><Download/>SVG artwork</button>
           <button disabled={!safe} onClick={()=>exportAction("png")}><Download/>PNG image</button>
           <button disabled={!safe} onClick={()=>exportAction("jpeg")}><Download/>JPEG image</button>
-          <button disabled={!safe} onClick={()=>{setShowPreview(true);requestAnimationFrame(()=>window.print());}}><Printer/>Print worksheet</button>
+          <button disabled={!safe} onClick={()=>{setShowPreview(true);setSequence(false);setHover(-1);setReveal(-1);requestAnimationFrame(()=>window.print());}}><Printer/>Print worksheet</button>
         </div>
       </div>
     </header>
@@ -240,13 +304,14 @@ function App() {
       <button aria-pressed={!showPreview} onClick={()=>setShowPreview(false)}>Edit</button>
       <button disabled={invalidMaze && !showPreview} aria-pressed={showPreview} onClick={()=>setShowPreview(true)}>Preview</button>
     </div>
-    <dialog className="batch" aria-label="Maze pack PDF" ref={batchDialog} onCancel={()=>batchAbort.current?.abort()}>
-      <h2>Maze pack PDF</h2>
-      <p>Start with this maze, then generate unique layouts with the same settings.</p>
-      <label>Number of mazes (2–10)
+    <dialog className="batch" aria-label={batchName+" pack PDF"} ref={batchDialog} onCancel={()=>batchAbort.current?.abort()}>
+      <h2>{batchName} pack PDF</h2>
+      <p>{kind==="wordSearch"&&mixed?"Cycle through Easy, Medium and Hard presets with the same list.":"Start with this puzzle and add unique layouts using the same settings."}</p>
+      <label>Number of {kind==="maze"?"mazes":"word searches"} (2–10)
         <input type="number" min={2} max={10} disabled={progress!==null} value={count||""} onChange={e=>setCount(+e.target.value)}/>
       </label>
       <label><input type="checkbox" checked={keys} disabled={progress!==null} onChange={e=>setKeys(e.target.checked)}/> Append answer keys in order</label>
+      {kind==="wordSearch"&&<label><input type="checkbox" checked={mixed} disabled={progress!==null} onChange={e=>setMixed(e.target.checked)}/> Mix difficulty levels</label>}
       {batchError && <div role="alert" className="error">{batchError}</div>}
       <button className="generate" disabled={progress!==null||!Number.isInteger(count)||count<2||count>10} onClick={exportBatch}>
         {progress===null?"Download PDF":"Creating "+progress+" of "+count*(keys?2:1)+" pages…"}
@@ -257,21 +322,9 @@ function App() {
       <aside className="settings-panel">
         <h1>Generator</h1>
         <div className="type-switch three-way" role="group" aria-label="Generator type"><button aria-pressed={kind==="wordSearch"} className={kind==="wordSearch"?"active":""} onClick={()=>changeKind("wordSearch")}><Grid3X3/>Word search</button><button aria-pressed={kind==="maze"} className={kind==="maze"?"active":""} onClick={()=>changeKind("maze")}><Route/>Maze</button><button aria-pressed={kind==="qrCode"} className={kind==="qrCode"?"active":""} onClick={()=>changeKind("qrCode")}><QrCode/>QR code</button></div>
-        {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr}/>:<><section><h2>Content</h2>{kind==="wordSearch"&&<label>
-          Word list <span>{normalizedWords.length} of {wordList.maxWords} unique words</span>
-          <textarea
-            rows={7}
-            value={words}
-            onChange={e => { setWords(e.target.value); setError(""); }}
-            aria-describedby="word-help word-feedback"
-            aria-invalid={invalidWordList}
-          />
-          <small id="word-help">
-            Use up to {maxWordLength} letters per word. Separate entries with new lines or commas. Spaces appear only in the list.
-            Words over {wordList.longWordThreshold} letters lower the list limit to {wordList.longWordMaxWords} words.
-          </small>
-          <small id="word-feedback" className="word-feedback" aria-live="polite">{wordListIssues.join(" ")}</small>
-        </label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section>{kind==="maze"?<MazeControls {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>:<section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section>}</>}
+        {kind==="qrCode"?<QRBuilder value={qr} onChange={setQr}/>:<>
+        {kind==="wordSearch"&&<WordControls key={generationRequest} words={words} setWords={setWords} d={design} setDesign={setDesign} level={difficulty} setLevel={setDifficulty} issues={wordListIssues} limit={wordList.maxWords} {...{rows,columns,setRows,setColumns,seed,setSeed}}/>}
+        <section><h2>Content</h2><label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section>{kind==="maze"?<MazeControls {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>:null}</>}
         <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<>
           <div className="maze-icons">
             <IconPicker label="Start icon" value={startIcon} onChange={setStartIcon}/>
@@ -286,11 +339,11 @@ function App() {
         </>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
         {error&&<div className="error"><CircleAlert/><span>{error}</span></div>}
         {kind==="maze"?<div className="action-bar"><button className="generate" disabled={busy || !validSize(rows)||!validSize(columns)} onClick={()=>{setSeed(randomSeed());setMaze({...maze,legacy:false});if(preview==="validation")setPreview("puzzle");setShowPreview(true)}}><Shuffle/>New maze</button></div>:kind!=="qrCode" && <div className="action-bar">
-          <button className="generate" onClick={()=>{
-            setPreview("puzzle");
-            generate();
-            if(window.matchMedia("(max-width:760px)").matches) setShowPreview(true);
-          }} disabled={busy || invalidWordList}><RefreshCw className={busy?"spin":""}/>{busy?"Generating…":generateLabel}</button>
+          <button className="generate" disabled={wordListIssues.length>0||badDimensions} onClick={()=>{
+            setDesign({...design,legacy:false});setSeed(randomSeed());
+            if(preview==="validation")setPreview("puzzle");
+            if(window.matchMedia("(max-width:760px)").matches)setShowPreview(true);
+          }}><Shuffle/>New word search</button>
         </div>}
       </aside>
       <section className="workspace">
@@ -305,8 +358,17 @@ function App() {
           </button>}
           {preview!=="validation" && <button className="zoom" aria-label={zoom?"Fit page":"Zoom in"} disabled={!svg} onClick={()=>setZoom(!zoom)}>{zoom?<Minimize2/>:<Maximize2/>}</button>}
         </div>
-        {pending && puzzle && kind==="wordSearch" && <div role="status" className="pending">{invalidWordList?"Check your word list.":"Settings changed. Generate to update the preview."}</div>}
-        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null} maze={safe && puzzle?.type==="maze"?puzzle:undefined} level={maze.legacy?"Original":difficulty}/>}{svg?<div ref={paperRef} className={`${preview==="validation"?"print-only":""} paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidMaze?"Check the dimensions and seed in Edit.":invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
+        {kind==="wordSearch" && (pending||busy||invalidWordList||error) && <div role="status" className="pending word-status">{error||wordListIssues[0]||(invalidSettings?"Check the grid size and seed.":"Updating word search…")}</div>}
+        {puzzle?.type==="wordSearch" && safe && preview!=="validation" && <div className="reveal-tools">
+          <select aria-label="Reveal a word" value={reveal} onChange={e=>{setSequence(false);setReveal(+e.target.value)}}>
+            <option value={-1}>Reveal a word</option>
+            {puzzle.displayWords.map((w,i)=><option key={w} value={i}>{w}</option>)}
+          </select>
+          <button className="maze-tool" onClick={()=>{setHover(-1);setSequence(!sequence);setReveal(sequence?-1:0)}}>{sequence?"Stop":"Play answers"}</button>
+          {focused>=0&&<span>Preview only</span>}
+          {focused>=0&&<button className="maze-tool" onClick={()=>{setSequence(false);setReveal(-1);setHover(-1)}}>Reset preview</button>}
+        </div>}
+        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null} maze={safe && puzzle?.type==="maze"?puzzle:undefined} level={maze.legacy?"Original":difficulty}/>}{svg?<div ref={paperRef} className={`${preview==="puzzle"?"student":""} ${preview==="validation"?"print-only":""} paper ${pageSize}`} onMouseMove={e=>{if(!sequence)setHover(Number((e.target as SVGElement).dataset.word??-1))}} onMouseLeave={()=>setHover(-1)} onClick={e=>{const id=(e.target as SVGElement).dataset.word;if(id!==undefined){setSequence(false);setHover(-1);setReveal(reveal===+id?-1:+id)}}} dangerouslySetInnerHTML={{__html:viewSvg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidMaze?"Check the dimensions and seed in Edit.":invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
       </section>
     </main>
   </div>;

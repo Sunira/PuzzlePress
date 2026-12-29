@@ -6,14 +6,14 @@ export function svgToPdf(svg:string,name:string,page:"letter"|"a4") {
   return worksheetsToPdf([svg],name,page);
 }
 
-export async function worksheetsToPdf(pages:Iterable<string>, name:string, page:"letter"|"a4",
+export async function worksheetsToPdf(pages:Iterable<string>|AsyncIterable<string>, name:string, page:"letter"|"a4",
   progress?:(index:number)=>void, signal?:AbortSignal) {
   const { jsPDF }=await import("jspdf");
   const pdf=new jsPDF({unit:"pt",format:page});
   const size=pdf.internal.pageSize;
   const canvas=document.createElement("canvas");
   let index=0;
-  for(const svg of pages) {
+  for await(const svg of pages) {
     signal?.throwIfAborted();
     const image=new Image();
     const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml"}));
