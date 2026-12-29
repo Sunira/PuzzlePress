@@ -79,7 +79,8 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
       const stroke=style==="contrast"?"#000":style==="multi"?colors[i%colors.length]:mazeInk(color.accent);
       const outline=style==="outline"||style==="contrast";
       const h=cell*.84;
-      return `<rect ${options.focusWord!==undefined&&i!==options.focusWord?'class="other-hit"':""} data-hit="${i}" transform="translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})" x="${-h/2}" y="${style==="strike"?-cell*.05:-h/2}" width="${cell*Math.hypot(dx,dy)+h}" height="${style==="strike"?cell*.1:h}" rx="${h/2}" fill="${outline?"none":stroke}" stroke="${outline?stroke:"none"}" stroke-width="${cell*.06}" opacity="${options.answerKey?outline?1:style==="strike" ? .9 : .32:0}"/>`;
+      const opacity = outline ? 1 : style === "strike" ? .9 : .32;
+      return `<rect ${options.focusWord!==undefined&&i!==options.focusWord?'class="other-hit"':""} data-hit="${i}" transform="translate(${x} ${y}) rotate(${Math.atan2(dy,dx)*180/Math.PI})" x="${-h/2}" y="${style==="strike"?-cell*.05:-h/2}" width="${cell*Math.hypot(dx,dy)+h}" height="${style==="strike"?cell*.1:h}" rx="${h/2}" fill="${outline?"none":stroke}" stroke="${outline?stroke:"none"}" stroke-width="${cell*.06}" opacity="${opacity}"/>`;
     }).join("");
     const background=puzzle.grid.map((row,r)=>row.map((_,c)=>
       `<rect x="${gx+c*cell}" y="${bodyTop+r*cell}" width="${cell}" height="${cell}" fill="${d?.stripes&&r%2?"#f1f2f2":"none"}" stroke="${d?.lines?"#cdd2d1":"none"}" stroke-width=".65"/>`).join("")).join("");
