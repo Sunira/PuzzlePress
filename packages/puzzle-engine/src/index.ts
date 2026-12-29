@@ -130,7 +130,24 @@ export function mazeStats(maze: MazeResult) {
     return a.row !== b.row && a.column !== b.column;
   }).length;
   const steps = solution.length - 1;
-  return {steps, decisions, turns, deadEnds, score: steps + decisions * 3 + turns};
+  // Each off-route branch in a perfect maze has one attachment to the answer.
+  // Weight deep detours more heavily than a one-cell wrong turn.
+  const seen = new Set(solution.map(p=>cells[p.row][p.column]));
+  const queue = [...seen].map(cell=>({cell,depth:0}));
+  let detours=0;
+  for(const {cell,depth} of queue) {
+    const {row,column,walls}=cell;
+    if(depth && degree(cell)===1) detours+=Math.min(depth,20);
+    const neighbors=[
+      !walls.top && cells[row-1]?.[column], !walls.bottom && cells[row+1]?.[column],
+      !walls.left && cells[row][column-1], !walls.right && cells[row][column+1]
+    ];
+    for(const next of neighbors) if(next && !seen.has(next)) {
+      seen.add(next);
+      queue.push({cell:next,depth:depth+1});
+    }
+  }
+  return {steps, decisions, turns, deadEnds, score: steps + decisions*3 + turns + detours*.08};
 }
 
 // Rank the same candidate pool for every difficulty. Older projects used one DFS pass.
@@ -156,7 +173,7 @@ function carve(rows:number, columns:number, seed:string, rng:SeededRandom, optio
     { dr: -1, dc: 0, wall: "top", opposite: "bottom" }, { dr: 0, dc: 1, wall: "right", opposite: "left" },
     { dr: 1, dc: 0, wall: "bottom", opposite: "top" }, { dr: 0, dc: -1, wall: "left", opposite: "right" }
   ] as const;
-  const branching = options ? ({mixed:.35, straight:.15, winding:.08, branching:.85}[options.style]) * (1-index/8) : 0;
+  const branching = options ? ({mixed:.35, straight:.15, winding:.08, branching:.85}[options.style]) * (1-index/10) : 0;
   let lastDirection: typeof dirs[number] | undefined;
   while (stack.length) {
     const pos = branching && rng.next() < branching ? rng.int(stack.length) : stack.length-1;
@@ -201,6 +218,9 @@ export function solveMaze(cells: MazeCell[][], start: Point, finish: Point) {
 
 export function validateMaze(maze: MazeResult): ValidationReport {
   const { rows, columns, cells, start, finish } = maze;
+  if (cells.length!==rows || !cells.every(row=>row.length===columns)) {
+    return {valid:false,items:[{label:"Grid size",value:"Mismatch",ok:false}]};
+  }
   const opening = (p:Point,side:keyof Walls) =>
     cells[p.row]?.[p.column]?.walls[side] === false &&
     ({top:p.row===0,bottom:p.row===rows-1,left:p.column===0,right:p.column===columns-1})[side];

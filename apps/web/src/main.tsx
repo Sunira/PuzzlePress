@@ -2,14 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Check, ChevronDown, CircleAlert, Download, FileDown, Maximize2, Minimize2, Grid3X3, KeyRound, QrCode, Route, Printer, RefreshCw, Save, Shuffle,  Upload } from "lucide-react";
 import { mazeStats, generateMaze, generateQRCode, generateWordSearch, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
-import { getWordListLayout, QR_ICON_OPTIONS, renderWorksheet } from "@puzzle-press/renderer";
-import { downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
+import { getWordListLayout, renderWorksheet } from "@puzzle-press/renderer";
+import { worksheetsToPdf, downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
 import "./styles.css";
 import "./print.css";
 import "./controls.css";
 import "./soft-studio.css";
 import "./maze.css";
+import { IconPicker } from "./IconPicker";
+import {ArrowLeftRight,Play,Square} from "lucide-react";
 
 type Puzzle = WordSearchResult | MazeResult | QRCodeResult;
 type Kind = "wordSearch" | "maze" | "qrCode";
@@ -30,7 +32,7 @@ const MazeSettings = z.object({
 type MazeSettings = z.infer<typeof MazeSettings>;
 const defaultMaze:MazeSettings = {style:"mixed", entrance:"vertical", wallWidth:1, routeWidth:1, labels:false, legacy:false};
 const validSize = (n:number) => Number.isInteger(n) && n>=5 && n<=50;
-const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ maze:MazeSettings.optional(), rows:z.number().min(5).max(50), columns:z.number().min(5).max(50), seed:z.string().transform(v=>v.trim()?v:"cosmic-42"), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
+const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ maze:MazeSettings.optional(), rows:z.number().int().min(5).max(50), columns:z.number().int().min(5).max(50), seed:z.string().transform(v=>v.trim()?v:"cosmic-42"), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
 const LEGACY_THEME_COLORS = { classroom:"#145c52", ocean:"#146b8c", space:"#5946a8", garden:"#5f772b" } as const;
 const LOCAL_STORAGE_KEY = "puzzle-press:current-project";
 const LocalProjectSchema = ProjectSchema.extend({ preview: z.enum(["puzzle","answer","validation"]).optional() });
@@ -61,6 +63,14 @@ function App() {
   const [zoom,setZoom] = useState(false);
   const [showPreview,setShowPreview] = useState(false);
   const [generatedKey,setGeneratedKey] = useState("");
+  const batchDialog=useRef<HTMLDialogElement>(null);
+  const batchAbort=useRef<AbortController|null>(null);
+  const [count,setCount]=useState(4);
+  const [keys,setKeys]=useState(true);
+  const [progress,setProgress]=useState<number|null>(null);
+  const [batchError,setBatchError]=useState("");
+  const [playing,setPlaying]=useState(false);
+  const paperRef=useRef<HTMLDivElement>(null);
   const [maze,setMaze]=useState(initialWorkspace.maze);
   const invalidMaze=kind==="maze" && (!validSize(rows)||!validSize(columns)||!seed.trim());
   const generationKey = JSON.stringify(kind === "qrCode" ? [kind,qr] :
@@ -125,14 +135,64 @@ function App() {
     };
   }, [kind,qr,generationRequest]);
   useEffect(()=>{if(invalidMaze)return;try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
-  const svg=useMemo(()=>puzzle && !invalidWordList?renderWorksheet(puzzle,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[maze,puzzle,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
+  const svg=useMemo(()=>puzzle && !invalidWordList && !invalidMaze?renderWorksheet(puzzle,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[maze,puzzle,invalidMaze,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
   const safe = !invalidMaze && !pending && !busy && report?.valid && puzzle && !invalidWordList;
+  useEffect(()=>{
+    if (!playing) return;
+    const line=paperRef.current?.querySelector("polyline");
+    if(!line || !safe || preview!=="answer" || puzzle?.type!=="maze") {setPlaying(false);return;}
+    const length=String(line.getTotalLength());
+    const animation=line.animate([{strokeDasharray:length,strokeDashoffset:length},{strokeDasharray:length,strokeDashoffset:"0"}],
+      {duration:Math.min(14000,Math.max(1800,puzzle.solution.length*48))});
+    animation.onfinish=()=>setPlaying(false);
+    return ()=>animation.cancel();
+  },[playing,preview,svg,safe,puzzle]);
   const fallbackFilename=kind==="qrCode"?"qr-code":kind==="maze"?"maze":"word-search";
   const filename=`${title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"")||fallbackFilename}${preview==="answer"?"-answer-key":""}`;
   const generateLabel=kind==="qrCode"?"Generate QR code":kind==="maze"?"Generate maze":"Generate word search";
   const saveProject=()=>downloadText(JSON.stringify({version:1,kind,settings},null,2),`${filename}.json`,"application/json");
   const loadProject=async(file:File)=>{try{const data=ProjectSchema.parse(JSON.parse(await file.text()));if(data.kind!==kind) drafts.current[kind]={kind,...settings,preview};setPreview('puzzle');setKind(data.kind);setMaze(data.settings.maze??{...defaultMaze,legacy:data.kind==="maze"});setRows(data.settings.rows);setColumns(data.settings.columns);setSeed(data.settings.seed);setDifficulty(data.settings.difficulty);setWords(data.settings.words);setTitle(data.settings.title);setInstructions(data.settings.instructions);setAccentColor(data.settings.accentColor || LEGACY_THEME_COLORS[data.settings.theme || "classroom"]);setStartIcon(normalizeMazeIcon(data.settings.startIcon,"star"));setEndIcon(normalizeMazeIcon(data.settings.endIcon,"mapPinCheck"));setPageSize(data.settings.pageSize);setHighContrast(data.settings.highContrast);setPuzzleOnly(data.settings.puzzleOnly || false);setQr(data.settings.qr || DEFAULT_QR_SETTINGS);setPuzzle(null);setReport(null);setError("");setGenerationRequest(request=>request+1);}catch{setError("That project file is invalid or unsupported.");}};
   const exportAction=async(type:"svg"|"png"|"jpeg"|"pdf")=>{if(!safe)return;if(type==="svg")downloadSvg(svg,`${filename}.svg`);if(type==="png")await svgToPng(svg,`${filename}.png`);if(type==="jpeg")await svgToJpeg(svg,`${filename}.jpg`);if(type==="pdf")await svgToPdf(svg,`${filename}.pdf`,pageSize);};
+  async function exportBatch() {
+    if(!safe || puzzle?.type!=="maze" || progress!==null) return;
+    const first=puzzle;
+    const abort=new AbortController();
+    batchAbort.current=abort;
+    setBatchError("");
+    setProgress(0);
+    function* pages() {
+      const used=new Set<string>();
+      const mazes:MazeResult[]=[];
+      for(let i=0;i<count;i++) {
+        let candidate=first;
+        for(let attempt=0;attempt<20;attempt++) {
+          abort.signal.throwIfAborted();
+          if(i) candidate=generateMaze(rows,columns,seed+"-"+(i+1)+(attempt?"-"+attempt:""),maze.legacy?undefined:{...maze,difficulty});
+          const signature=candidate.cells.flat().map(c=>Object.values(c.walls).map(Number).join("")).join("");
+          if(!used.has(signature)) {
+            if(!validateMaze(candidate).valid) throw new Error("Maze validation failed.");
+            used.add(signature);
+            break;
+          }
+          if(attempt===19) throw new Error("Try a different seed for this batch.");
+        }
+        mazes.push(candidate);
+        yield render(candidate,i,false);
+      }
+      if(keys) for(const [i,m] of mazes.entries()) yield render(m,i,true);
+    }
+    function render(m:MazeResult,i:number,answerKey:boolean) {
+      const page=renderWorksheet(m,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey,highContrast,puzzleOnly});
+      if(puzzleOnly) return page;
+      return page.replace(/<\/svg>$/,`<text x="52" y="${pageSize==="letter"?1014:1081}" font-family="Arial" font-size="11">Maze ${i+1}</text></svg>`);
+    }
+    try {
+      await worksheetsToPdf(pages(),filename.replace(/-answer-key$/,"")+"-pack.pdf",pageSize,setProgress,abort.signal);
+      batchDialog.current?.close();
+    } catch(e) {
+      if(!abort.signal.aborted) setBatchError(e instanceof Error?e.message:"Could not create the PDF.");
+    } finally {setProgress(null);batchAbort.current=null;}
+  }
   function changeKind(next: Kind) {
     if (next === kind) return;
     drafts.current[kind] = {kind,...settings,preview};
@@ -168,6 +228,7 @@ function App() {
         <button className="export-top" popoverTarget="exports" disabled={!safe}><Download/>Export<ChevronDown/></button>
         <div id="exports" popover="auto" onClick={e=>e.currentTarget.hidePopover()}>
           <button disabled={!safe} onClick={()=>exportAction("pdf")}><FileDown/>PDF document</button>
+          {kind==="maze" && <button disabled={!safe} onClick={()=>{setBatchError("");batchDialog.current?.showModal()}}><FileDown/>Maze pack PDF</button>}
           <button disabled={!safe} onClick={()=>exportAction("svg")}><Download/>SVG artwork</button>
           <button disabled={!safe} onClick={()=>exportAction("png")}><Download/>PNG image</button>
           <button disabled={!safe} onClick={()=>exportAction("jpeg")}><Download/>JPEG image</button>
@@ -177,8 +238,21 @@ function App() {
     </header>
     <div className="mobile-switch segmented">
       <button aria-pressed={!showPreview} onClick={()=>setShowPreview(false)}>Edit</button>
-      <button aria-pressed={showPreview} onClick={()=>setShowPreview(true)}>Preview</button>
+      <button disabled={invalidMaze && !showPreview} aria-pressed={showPreview} onClick={()=>setShowPreview(true)}>Preview</button>
     </div>
+    <dialog className="batch" aria-label="Maze pack PDF" ref={batchDialog} onCancel={()=>batchAbort.current?.abort()}>
+      <h2>Maze pack PDF</h2>
+      <p>Start with this maze, then generate unique layouts with the same settings.</p>
+      <label>Number of mazes (2–10)
+        <input type="number" min={2} max={10} disabled={progress!==null} value={count||""} onChange={e=>setCount(+e.target.value)}/>
+      </label>
+      <label><input type="checkbox" checked={keys} disabled={progress!==null} onChange={e=>setKeys(e.target.checked)}/> Append answer keys in order</label>
+      {batchError && <div role="alert" className="error">{batchError}</div>}
+      <button className="generate" disabled={progress!==null||!Number.isInteger(count)||count<2||count>10} onClick={exportBatch}>
+        {progress===null?"Download PDF":"Creating "+progress+" of "+count*(keys?2:1)+" pages…"}
+      </button>
+      <button className="maze-tool" onClick={()=>{batchAbort.current?.abort();batchDialog.current?.close()}}>Cancel</button>
+    </dialog>
     <main>
       <aside className="settings-panel">
         <h1>Generator</h1>
@@ -198,9 +272,20 @@ function App() {
           </small>
           <small id="word-feedback" className="word-feedback" aria-live="polite">{wordListIssues.join(" ")}</small>
         </label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section>{kind==="maze"?<MazeControls {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>:<section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section>}</>}
-        <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<div className="two-col"><LucideIconSelect label="Start icon" value={startIcon} onChange={setStartIcon}/><LucideIconSelect label="Finish icon" value={endIcon} onChange={setEndIcon}/></div>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
+        <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<>
+          <div className="maze-icons">
+            <IconPicker label="Start icon" value={startIcon} onChange={setStartIcon}/>
+            <button className="maze-tool" aria-label="Swap icons" title="Swap icons" onClick={()=>{setStartIcon(endIcon);setEndIcon(startIcon)}}><ArrowLeftRight size={16}/></button>
+            <IconPicker label="Finish icon" value={endIcon} onChange={setEndIcon}/>
+          </div>
+          <label className="check"><input type="checkbox" checked={maze.labels} onChange={e=>setMaze({...maze,labels:e.target.checked})}/><span>Label start and finish</span></label>
+          {(["wallWidth","routeWidth"] as const).map(key=><label key={key}>
+            {key==="wallWidth"?"Wall thickness":"Answer line thickness"} · {Math.round(maze[key]*100)}%
+            <input type="range" min=".65" max="1.6" step=".05" value={maze[key]} onChange={e=>setMaze({...maze,[key]:+e.target.value})}/>
+          </label>)}
+        </>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
         {error&&<div className="error"><CircleAlert/><span>{error}</span></div>}
-        {kind==="maze"?<div className="action-bar"><button className="generate" disabled={busy || !validSize(rows)||!validSize(columns)} onClick={()=>{setSeed(randomSeed());setMaze({...maze,legacy:false});setShowPreview(true)}}><Shuffle/>New maze</button></div>:kind!=="qrCode" && <div className="action-bar">
+        {kind==="maze"?<div className="action-bar"><button className="generate" disabled={busy || !validSize(rows)||!validSize(columns)} onClick={()=>{setSeed(randomSeed());setMaze({...maze,legacy:false});if(preview==="validation")setPreview("puzzle");setShowPreview(true)}}><Shuffle/>New maze</button></div>:kind!=="qrCode" && <div className="action-bar">
           <button className="generate" onClick={()=>{
             setPreview("puzzle");
             generate();
@@ -215,24 +300,21 @@ function App() {
             {kind!=="qrCode" && <button aria-pressed={preview==="answer"} onClick={()=>setPreview("answer")}><KeyRound/>Answer key</button>}
             <button aria-pressed={preview==="validation"} onClick={()=>setPreview("validation")}>Checks</button>
           </div>
+          {kind==="maze" && preview!=="validation" && <button disabled={!safe} className="maze-tool play" onClick={()=>{setPreview("answer");setPlaying(!playing)}}>
+            {playing?<><Square size={14}/>Stop</>:<><Play size={14}/>Trace solution</>}
+          </button>}
           {preview!=="validation" && <button className="zoom" aria-label={zoom?"Fit page":"Zoom in"} disabled={!svg} onClick={()=>setZoom(!zoom)}>{zoom?<Minimize2/>:<Maximize2/>}</button>}
         </div>
         {pending && puzzle && kind==="wordSearch" && <div role="status" className="pending">{invalidWordList?"Check your word list.":"Settings changed. Generate to update the preview."}</div>}
-        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null} maze={safe && puzzle?.type==="maze"?puzzle:undefined} level={maze.legacy?"Original":difficulty}/>}{svg?<div className={`${preview==="validation"?"print-only":""} paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
+        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null} maze={safe && puzzle?.type==="maze"?puzzle:undefined} level={maze.legacy?"Original":difficulty}/>}{svg?<div ref={paperRef} className={`${preview==="validation"?"print-only":""} paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidMaze?"Check the dimensions and seed in Edit.":invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
       </section>
     </main>
   </div>;
 }
-function LucideIconSelect({label,value,onChange,includeNone=false}:{label:string;value:QRIcon;onChange:(icon:QRIcon)=>void;includeNone?:boolean}){
-  const selected = QR_ICON_OPTIONS.find(option=>option.id===value) || QR_ICON_OPTIONS[1];
-  const SelectedIcon = selected.Icon;
-  const options = [...(includeNone ? QR_ICON_OPTIONS : QR_ICON_OPTIONS.filter(option=>option.id!=="none"))].sort((a,b)=>a.label.localeCompare(b.label));
-  return <label>{label}<div className="lucide-icon-select"><span className="lucide-icon-preview" aria-hidden="true"><SelectedIcon/></span><div className="select-wrap"><select value={value} onChange={event=>onChange(event.target.value as QRIcon)} aria-label={`${label} selection`}>{options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select><ChevronDown/></div></div></label>;
-}
 function QRBuilder({value,onChange}:{value:QRSettings;onChange:React.Dispatch<React.SetStateAction<QRSettings>>}){
   const update=<K extends keyof QRSettings>(key:K,next:QRSettings[K])=>onChange(current=>({...current,[key]:next}));
   const chooseIcon=(icon:QRIcon)=>onChange(current=>({...current,icon,errorCorrection:icon==="none"?current.errorCorrection:"H"}));
-  return <section className="qr-builder"><h2>QR content</h2><label>Type<div className="select-wrap"><select value={value.payloadType} onChange={event=>update("payloadType",event.target.value as QRSettings["payloadType"])}><option value="url">URL / Website</option><option value="vcard">vCard / Contact</option><option value="sms">Text message</option><option value="email">Email</option></select><ChevronDown/></div></label>{value.payloadType==="url"&&<label>Website URL<input value={value.url} onChange={event=>update("url",event.target.value)} placeholder="https://example.com"/><small>Opens a website, menu, or online resource.</small></label>}{value.payloadType==="vcard"&&<><label>Contact name<input value={value.contactName} onChange={event=>update("contactName",event.target.value)} placeholder="Taylor Morgan"/></label><div className="two-col"><label>Phone<input value={value.contactPhone} onChange={event=>update("contactPhone",event.target.value)}/></label><label>Email<input value={value.contactEmail} onChange={event=>update("contactEmail",event.target.value)}/></label></div><div className="two-col"><label>Company<input value={value.contactCompany} onChange={event=>update("contactCompany",event.target.value)}/></label><label>Job title<input value={value.contactTitle} onChange={event=>update("contactTitle",event.target.value)}/></label></div><label>Website<input value={value.contactWebsite} onChange={event=>update("contactWebsite",event.target.value)}/></label><label>Address<input value={value.contactAddress} onChange={event=>update("contactAddress",event.target.value)}/></label></>}{value.payloadType==="sms"&&<><label>Phone number<input value={value.smsPhone} onChange={event=>update("smsPhone",event.target.value)} placeholder="+1 555 123 4567"/></label><label>Message<textarea rows={4} value={value.smsMessage} onChange={event=>update("smsMessage",event.target.value)} placeholder="Write the pre-filled message"/></label></>}{value.payloadType==="email"&&<><label>Recipient<input type="email" value={value.emailTo} onChange={event=>update("emailTo",event.target.value)} placeholder="hello@example.com"/></label><label>Subject<input value={value.emailSubject} onChange={event=>update("emailSubject",event.target.value)}/></label><label>Message<textarea rows={4} value={value.emailBody} onChange={event=>update("emailBody",event.target.value)}/></label></>}<section className="qr-style"><h2>QR style</h2><div className="two-col"><label>Foreground<div className="color-picker"><input type="color" value={value.foreground} onChange={event=>update("foreground",event.target.value)}/><output>{value.foreground.toUpperCase()}</output></div></label><label>Background<div className="color-picker"><input type="color" value={value.background} onChange={event=>update("background",event.target.value)}/><output>{value.background.toUpperCase()}</output></div></label></div><label>Error correction<div className="select-wrap"><select value={value.errorCorrection} disabled={value.icon!=="none"} onChange={event=>update("errorCorrection",event.target.value as QRSettings["errorCorrection"])}><option value="M">Medium</option><option value="Q">Quartile</option><option value="H">High</option></select><ChevronDown/></div><small>{value.icon==="none"?"Higher correction creates a more resilient code.":"High correction is required with a center icon."}</small></label><LucideIconSelect label="Center icon" value={value.icon} onChange={chooseIcon} includeNone/>{value.icon!=="none"&&<><div className="two-col"><label>Icon color<div className="color-picker"><input type="color" value={value.iconColor} onChange={event=>update("iconColor",event.target.value)}/><output>{value.iconColor.toUpperCase()}</output></div></label><label>Icon size <span>{value.iconSize}%</span><input type="range" min="8" max="18" value={value.iconSize} onChange={event=>update("iconSize",Number(event.target.value))}/></label></div><small className="qr-note">The icon is limited to a scan-safe center shield.</small></>}</section></section>}
+  return <section className="qr-builder"><h2>QR content</h2><label>Type<div className="select-wrap"><select value={value.payloadType} onChange={event=>update("payloadType",event.target.value as QRSettings["payloadType"])}><option value="url">URL / Website</option><option value="vcard">vCard / Contact</option><option value="sms">Text message</option><option value="email">Email</option></select><ChevronDown/></div></label>{value.payloadType==="url"&&<label>Website URL<input value={value.url} onChange={event=>update("url",event.target.value)} placeholder="https://example.com"/><small>Opens a website, menu, or online resource.</small></label>}{value.payloadType==="vcard"&&<><label>Contact name<input value={value.contactName} onChange={event=>update("contactName",event.target.value)} placeholder="Taylor Morgan"/></label><div className="two-col"><label>Phone<input value={value.contactPhone} onChange={event=>update("contactPhone",event.target.value)}/></label><label>Email<input value={value.contactEmail} onChange={event=>update("contactEmail",event.target.value)}/></label></div><div className="two-col"><label>Company<input value={value.contactCompany} onChange={event=>update("contactCompany",event.target.value)}/></label><label>Job title<input value={value.contactTitle} onChange={event=>update("contactTitle",event.target.value)}/></label></div><label>Website<input value={value.contactWebsite} onChange={event=>update("contactWebsite",event.target.value)}/></label><label>Address<input value={value.contactAddress} onChange={event=>update("contactAddress",event.target.value)}/></label></>}{value.payloadType==="sms"&&<><label>Phone number<input value={value.smsPhone} onChange={event=>update("smsPhone",event.target.value)} placeholder="+1 555 123 4567"/></label><label>Message<textarea rows={4} value={value.smsMessage} onChange={event=>update("smsMessage",event.target.value)} placeholder="Write the pre-filled message"/></label></>}{value.payloadType==="email"&&<><label>Recipient<input type="email" value={value.emailTo} onChange={event=>update("emailTo",event.target.value)} placeholder="hello@example.com"/></label><label>Subject<input value={value.emailSubject} onChange={event=>update("emailSubject",event.target.value)}/></label><label>Message<textarea rows={4} value={value.emailBody} onChange={event=>update("emailBody",event.target.value)}/></label></>}<section className="qr-style"><h2>QR style</h2><div className="two-col"><label>Foreground<div className="color-picker"><input type="color" value={value.foreground} onChange={event=>update("foreground",event.target.value)}/><output>{value.foreground.toUpperCase()}</output></div></label><label>Background<div className="color-picker"><input type="color" value={value.background} onChange={event=>update("background",event.target.value)}/><output>{value.background.toUpperCase()}</output></div></label></div><label>Error correction<div className="select-wrap"><select value={value.errorCorrection} disabled={value.icon!=="none"} onChange={event=>update("errorCorrection",event.target.value as QRSettings["errorCorrection"])}><option value="M">Medium</option><option value="Q">Quartile</option><option value="H">High</option></select><ChevronDown/></div><small>{value.icon==="none"?"Higher correction creates a more resilient code.":"High correction is required with a center icon."}</small></label><IconPicker label="Center icon" value={value.icon} onChange={chooseIcon} includeNone/>{value.icon!=="none"&&<><div className="two-col"><label>Icon color<div className="color-picker"><input type="color" value={value.iconColor} onChange={event=>update("iconColor",event.target.value)}/><output>{value.iconColor.toUpperCase()}</output></div></label><label>Icon size <span>{value.iconSize}%</span><input type="range" min="8" max="18" value={value.iconSize} onChange={event=>update("iconSize",Number(event.target.value))}/></label></div><small className="qr-note">The icon is limited to a scan-safe center shield.</small></>}</section></section>}
 function Validation({report,maze,level}:{report:ValidationReport|null;maze?:MazeResult;level:string}){return <div className="validation-card"><div className="validation-title"><span className={report?.valid?"valid-icon":"invalid-icon"}>{report?.valid?<Check/>:<CircleAlert/>}</span><div><span>VALIDATION REPORT</span><h2>{report?.valid?"Output verified":"Waiting for valid output"}</h2><p>{report?.valid?"Every required validation check passed. This output is safe to export.":"Generate your content to run all validation checks."}</p></div></div>{maze && <Stats maze={maze} level={level}/>}<div className="checks">{report?.items.map(item=><div key={item.label}><span>{item.ok?<Check/>:<CircleAlert/>}{item.label}</span><strong>{item.value}</strong></div>)}</div>{report?.valid&&<div className="seal"><Check/><div><strong>Ready to export</strong><span>Generated output is validated.</span></div></div>}</div>}
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App/></React.StrictMode>);
 
@@ -256,7 +338,7 @@ function MazeControls({rows,columns,seed,difficulty,maze,setRows,setColumns,setS
   return <section className="maze-options">
     <h2>Difficulty</h2>
     <div className="choices">{(["easy","medium","hard"] as const).map((level,i)=>
-      <button key={level} aria-pressed={!maze.legacy && difficulty===level} onClick={()=>{setDifficulty(level);update({})}}>
+      <button key={level} aria-label={level[0].toUpperCase()+level.slice(1)} aria-pressed={!maze.legacy && difficulty===level} onClick={()=>{setDifficulty(level);update({})}}>
         <span aria-hidden="true">{"▂▄▆".slice(0,i+1)}</span>{level}
       </button>)}</div>
     <small>{maze.legacy?"Original layout retained. Choose a level to regenerate.":tips[difficulty]}</small>
