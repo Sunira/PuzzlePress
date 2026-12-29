@@ -1,7 +1,7 @@
 import type { MazeResult, QRCodeResult, WordSearchResult, QRIcon } from "@puzzle-press/puzzle-engine";
 import { renderQrIcon } from "./qr-icons";
 export { QR_ICON_OPTIONS } from "./qr-icons";
-export type WorksheetOptions = { title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean; puzzleOnly?: boolean };
+export type WorksheetOptions = { wallWidth?: number; routeWidth?: number; labels?: boolean; title: string; instructions: string; theme?: string; accentColor?: string; startIcon?: QRIcon; endIcon?: QRIcon; pageSize: "letter" | "a4"; answerKey: boolean; highContrast?: boolean; puzzleOnly?: boolean };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const palettes: Record<string, { accent: string; pale: string; ink: string }> = {
   classroom: { accent: "#145c52", pale: "#e8f4ef", ink: "#17332f" }, ocean: { accent: "#146b8c", pale: "#e5f4f7", ink: "#17344a" },
@@ -29,6 +29,15 @@ export function getWordListLayout(words: readonly string[]) {
     longWordThreshold,
     longWordMaxWords: 2 * maxWordListRows,
   };
+}
+
+function mazeInk(hex:string) {
+  if(hex==="#000") return hex;
+  const [r,g,b]=hex.slice(1).match(/../g)!.map(pair=>{
+    const v=parseInt(pair,16)/255;
+    return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+  });
+  return .2126*r+.7152*g+.0722*b > .18 ? "#253d40" : hex;
 }
 
 export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeResult, options: WorksheetOptions) {
@@ -67,13 +76,24 @@ export function renderWorksheet(puzzle: WordSearchResult | MazeResult | QRCodeRe
     }).join("");
     footer = `<g aria-label="Word list" text-anchor="middle" font-family="monospace" font-size="13" fill="${color.ink}">${wordLabels}</g>`;
   } else {
-    const cell = boxSize / Math.max(puzzle.rows, puzzle.columns), gridW = cell*puzzle.columns, gridH=cell*puzzle.rows, gx=(width-gridW)/2;
-    const path = options.answerKey ? `<polyline points="${puzzle.solution.map(p=>`${gx+(p.column+.5)*cell},${bodyTop+(p.row+.5)*cell}`).join(" ")}" fill="none" stroke="${color.accent}" stroke-width="${Math.max(3,cell*.25)}" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>` : "";
-    const walls = puzzle.cells.flatMap(row=>row.flatMap(cellData=>{ const cx=gx+cellData.column*cell, cy=bodyTop+cellData.row*cell, w=cellData.walls; return [w.top&&`<line x1="${cx}" y1="${cy}" x2="${cx+cell}" y2="${cy}"/>`,w.right&&`<line x1="${cx+cell}" y1="${cy}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.bottom&&`<line x1="${cx}" y1="${cy+cell}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.left&&`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+cell}"/>`].filter(Boolean); })).join("");
-    const markerSize = 24, startX = gx+(puzzle.start.column+.5)*cell-markerSize/2, finishX = gx+(puzzle.finish.column+.5)*cell-markerSize/2;
-    const startMarker = renderQrIcon(options.startIcon || "star", startX, bodyTop-markerSize, markerSize, color.accent);
-    const finishMarker = renderQrIcon(options.endIcon || "mapPinCheck", finishX, bodyTop+gridH+7, markerSize, color.accent);
-    puzzleSvg = `${path}<g stroke="${color.ink}" stroke-width="${Math.max(1.5,cell*.1)}" stroke-linecap="square">${walls}</g><g aria-label="Start">${startMarker}</g><g aria-label="Finish">${finishMarker}</g>`;
+    const size = Math.min(boxSize,width-192,options.labels?boxSize-56:boxSize);
+    const cell = size / Math.max(puzzle.rows, puzzle.columns), gridW = cell*puzzle.columns, gridH=cell*puzzle.rows;
+    const gx=(width-gridW)/2, gy=bodyTop+(boxSize-gridH)/2;
+    const markerColor = mazeInk(color.accent);
+    const center = (p:MazeResult["start"]) => [gx+(p.column+.5)*cell,gy+(p.row+.5)*cell];
+    function marker(p:MazeResult["start"], side:MazeResult["startSide"], icon:QRIcon, label:string) {
+      const [dx,dy] = {left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]}[side];
+      const [x,y] = center(p), offset = cell/2+14;
+      const cx=x+dx*offset, cy=y+dy*offset;
+      const labelY = dy===-1 ? cy-17 : cy+26;
+      const text = options.labels ? `<text x="${cx}" y="${labelY}" fill="${markerColor}" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="11">${label}</text>` : "";
+      return renderQrIcon(icon,cx-12,cy-12,24,markerColor)+text;
+    }
+    const startMarker = marker(puzzle.start,puzzle.startSide,options.startIcon || "star","Start");
+    const finishMarker = marker(puzzle.finish,puzzle.finishSide,options.endIcon || "mapPinCheck","Finish");
+    const path = options.answerKey ? `<polyline pathLength="1" points="${puzzle.solution.map(p=>center(p).join(",")).join(" ")}" fill="none" stroke="${markerColor}" stroke-width="${Math.max(2,cell*.25)*(options.routeWidth??1)}" stroke-linecap="round" stroke-linejoin="round"/>` : "";
+    const walls = puzzle.cells.flatMap(row=>row.flatMap(cellData=>{ const cx=gx+cellData.column*cell, cy=gy+cellData.row*cell, w=cellData.walls; return [w.top&&`<line x1="${cx}" y1="${cy}" x2="${cx+cell}" y2="${cy}"/>`,w.right&&`<line x1="${cx+cell}" y1="${cy}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.bottom&&`<line x1="${cx}" y1="${cy+cell}" x2="${cx+cell}" y2="${cy+cell}"/>`,w.left&&`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy+cell}"/>`].filter(Boolean); })).join("");
+    puzzleSvg = `${path}<g stroke="${color.ink}" stroke-width="${Math.max(1.5,cell*.1)*(options.wallWidth??1)}" stroke-linecap="square">${walls}</g><g aria-label="Start">${startMarker}</g><g aria-label="Finish">${finishMarker}</g>`;
   }
   const fallbackTitle = puzzle.type === "qrCode" ? "QR Code" : puzzle.type === "maze" ? "Maze" : "Word Search";
   const pageChrome = options.puzzleOnly ? "" : `<rect x="28" y="28" width="${width-56}" height="${height-56}" rx="18" fill="none" stroke="${color.accent}" stroke-width="3"/><rect x="48" y="46" width="${width-96}" height="112" rx="14" fill="${color.pale}"/><text x="${width/2}" y="91" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="${color.ink}">${esc(options.title || fallbackTitle)}</text><text x="${width/2}" y="120" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="${color.ink}">${esc(options.instructions)}</text>`;

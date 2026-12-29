@@ -10,7 +10,7 @@ export type WordSearchOptions = {
 export type WordSearchResult = { type: "wordSearch"; grid: string[][]; placements: WordPlacement[]; requestedWords: string[]; displayWords: string[]; seed: string };
 export type Walls = { top: boolean; right: boolean; bottom: boolean; left: boolean };
 export type MazeCell = { row: number; column: number; walls: Walls };
-export type MazeResult = { type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
+export type MazeResult = { startSide: keyof Walls; finishSide: keyof Walls; type: "maze"; rows: number; columns: number; cells: MazeCell[][]; start: Point; finish: Point; solution: Point[]; seed: string };
 export type QRPayloadType = "url" | "vcard" | "sms" | "email";
 export const QR_ICON_IDS = ["none","alarmSmoke","ambulance","anchor","arrowsUpFromLine","backpack","baggageClaim","bath","bike","binoculars","bookImage","briefcaseBusiness","briefcaseConveyorBelt","briefcaseMedical","briefcase","busFront","bus","cableCar","carFront","carTaxiFront","car","caravan","cigaretteOff","cigarette","circleGauge","circleParkingOff","circleParking","compass","conciergeBell","container","doorClosed","doorOpen","fireExtinguisher","forklift","fuel","gauge","heater","hospital","hotel","luggage","mapPinCheckInside","mapPinCheck","mapPinHouse","mapPinMinusInside","mapPinMinus","mapPinOff","mapPinPlusInside","mapPinPlus","mapPinXInside","mapPinX","mapPin","mapPinned","octagonMinus","parkingMeter","planeLanding","planeTakeoff","plane","pyramid","railSymbol","receiptCent","receiptEuro","receiptIndianRupee","receiptJapaneseYen","receiptPoundSterling","receiptRussianRuble","receiptSwissFranc","receiptText","receipt","sailboat","shell","shipWheel","ship","showerHead","squareM","squareParkingOff","squareParking","tentTree","tent","ticketCheck","ticketMinus","ticketPercent","ticketPlus","ticketSlash","ticketX","ticket","ticketsPlane","tickets","towerControl","tractor","trafficCone","trainFrontTunnel","trainFront","trainTrack","tramFront","truck","utensilsCrossed","utensils","vault","volleyball","washingMachine","link","globe","mail","phone","calendar","heart","star","camera","flame"] as const;
 export type QRIcon = (typeof QR_ICON_IDS)[number];
@@ -113,9 +113,41 @@ export function validateWordSearch(puzzle: WordSearchResult): ValidationReport {
   return { valid: items.every(i => i.ok), items };
 }
 
-export function generateMaze(rows: number, columns: number, seed: string): MazeResult {
-  if (rows < 5 || columns < 5 || rows > 50 || columns > 50) throw new Error("Maze dimensions must be between 5 and 50.");
-  const rng = new SeededRandom(seed);
+export type MazeOptions = {
+  difficulty: "easy" | "medium" | "hard";
+  style: "mixed" | "straight" | "winding" | "branching";
+  entrance: "vertical" | "horizontal" | "corners" | "random";
+};
+
+export function mazeStats(maze: MazeResult) {
+  const { solution, cells } = maze;
+  const degree = (p: Point) => Object.values(cells[p.row][p.column].walls).filter(w => !w).length;
+  const deadEnds = cells.flat().filter(p => degree(p) === 1).length;
+  const decisions = solution.filter(p => degree(p) > 2).length;
+  const turns = solution.filter((p,i) => {
+    if (!i || i === solution.length-1) return false;
+    const a = solution[i-1], b = solution[i+1];
+    return a.row !== b.row && a.column !== b.column;
+  }).length;
+  const steps = solution.length - 1;
+  return {steps, decisions, turns, deadEnds, score: steps + decisions * 3 + turns};
+}
+
+// Rank the same candidate pool for every difficulty. Older projects used one DFS pass.
+export function generateMaze(rows:number, columns:number, seed:string, options?:MazeOptions): MazeResult {
+  if (![rows,columns].every(n => Number.isInteger(n) && n >= 5 && n <= 50))
+    throw new Error("Use whole numbers from 5 to 50 for maze dimensions.");
+  if (!seed.trim()) throw new Error("Enter a seed or choose New.");
+  if (!options) return carve(rows, columns, seed, new SeededRandom(seed));
+  const candidates = Array.from({length:9}, (_,i) => {
+    const rng = new SeededRandom(seed + ":" + options.style + ":" + i);
+    const maze = carve(rows,columns,seed,rng,options,i);
+    return {maze, score:mazeStats(maze).score};
+  }).sort((a,b)=>a.score-b.score);
+  return candidates[{easy:0,medium:4,hard:8}[options.difficulty]].maze;
+}
+
+function carve(rows:number, columns:number, seed:string, rng:SeededRandom, options?:MazeOptions, index=0): MazeResult {
   const cells: MazeCell[][] = Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => ({ row, column, walls: { top: true, right: true, bottom: true, left: true } })));
   const visited = Array.from({ length: rows }, () => Array(columns).fill(false));
   const startCell = { row: rng.int(rows), column: rng.int(columns) };
@@ -124,18 +156,40 @@ export function generateMaze(rows: number, columns: number, seed: string): MazeR
     { dr: -1, dc: 0, wall: "top", opposite: "bottom" }, { dr: 0, dc: 1, wall: "right", opposite: "left" },
     { dr: 1, dc: 0, wall: "bottom", opposite: "top" }, { dr: 0, dc: -1, wall: "left", opposite: "right" }
   ] as const;
+  const branching = options ? ({mixed:.35, straight:.15, winding:.08, branching:.85}[options.style]) * (1-index/8) : 0;
+  let lastDirection: typeof dirs[number] | undefined;
   while (stack.length) {
-    const current = stack[stack.length - 1];
+    const pos = branching && rng.next() < branching ? rng.int(stack.length) : stack.length-1;
+    const current = stack[pos];
     const choices = rng.shuffle(dirs.filter(d => { const r = current.row + d.dr, c = current.column + d.dc; return r >= 0 && r < rows && c >= 0 && c < columns && !visited[r][c]; }));
-    if (!choices.length) { stack.pop(); continue; }
+    if (!choices.length) { stack.splice(pos,1); lastDirection = undefined; continue; }
+    if (lastDirection && options?.style === "straight" && choices.includes(lastDirection) && rng.next()<.85)
+      choices.unshift(lastDirection);
+    if (options?.style === "winding" && choices.length>1 && choices[0] === lastDirection)
+      choices.push(choices.shift()!);
+    lastDirection = choices[0];
     const d = choices[0], next = { row: current.row + d.dr, column: current.column + d.dc };
     cells[current.row][current.column].walls[d.wall] = false; cells[next.row][next.column].walls[d.opposite] = false;
     visited[next.row][next.column] = true; stack.push(next);
   }
-  const start = { row: 0, column: rng.int(columns) }, finish = { row: rows - 1, column: rng.int(columns) };
-  cells[start.row][start.column].walls.top = false; cells[finish.row][finish.column].walls.bottom = false;
+  const edges = ["top","right","bottom","left"] as const;
+  const [startSide, finishSide] = options?.entrance === "random" ? rng.shuffle([...edges])
+    : options?.entrance === "horizontal" ? ["left","right"] as const : ["top","bottom"] as const;
+  function onEdge(side:keyof Walls) {
+    if (side === "left" || side === "right") return {row:rng.int(rows),column:side==="left"?0:columns-1};
+    return {row:side==="top"?0:rows-1,column:rng.int(columns)};
+  }
+  const corners = options?.entrance === "corners";
+  const start = corners ? {row:0,column:0} : onEdge(startSide);
+  const finish = corners ? {row:rows-1,column:columns-1} : onEdge(finishSide);
+  if (start.row===finish.row && start.column===finish.column) {
+    if (finishSide==="left" || finishSide==="right") finish.row=rows-1-finish.row;
+    else finish.column=columns-1-finish.column;
+  }
+  cells[start.row][start.column].walls[startSide] = false;
+  cells[finish.row][finish.column].walls[finishSide] = false;
   const solution = solveMaze(cells, start, finish);
-  return { type: "maze", rows, columns, cells, start, finish, solution, seed };
+  return { type: "maze", startSide, finishSide, rows, columns, cells, start, finish, solution, seed };
 }
 
 export function solveMaze(cells: MazeCell[][], start: Point, finish: Point) {
@@ -146,7 +200,16 @@ export function solveMaze(cells: MazeCell[][], start: Point, finish: Point) {
 }
 
 export function validateMaze(maze: MazeResult): ValidationReport {
-  const { rows, columns, cells } = maze; let openings = 0, consistent = true, passages = 0;
+  const { rows, columns, cells, start, finish } = maze;
+  const opening = (p:Point,side:keyof Walls) =>
+    cells[p.row]?.[p.column]?.walls[side] === false &&
+    ({top:p.row===0,bottom:p.row===rows-1,left:p.column===0,right:p.column===columns-1})[side];
+  const endpoints = opening(start,maze.startSide) && opening(finish,maze.finishSide) &&
+    (start.row!==finish.row || start.column!==finish.column);
+  const route = endpoints ? solveMaze(cells,start,finish) : [];
+  const solved = route.length>0 && route.length===maze.solution.length &&
+    route.every((p,i)=>p.row===maze.solution[i].row && p.column===maze.solution[i].column);
+  let openings = 0, consistent = true, passages = 0;
   for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
     const w = cells[r][c].walls;
     if (r === 0 && !w.top) openings++; if (r === rows - 1 && !w.bottom) openings++; if (c === 0 && !w.left) openings++; if (c === columns - 1 && !w.right) openings++;
@@ -158,9 +221,10 @@ export function validateMaze(maze: MazeResult): ValidationReport {
   const items = [
     { label: "Grid size", value: `${rows} × ${columns}`, ok: cells.length === rows && cells.every(r => r.length === columns) },
     { label: "Reachable cells", value: `${reached.size} of ${rows * columns}`, ok: reached.size === rows * columns },
-    { label: "Exterior openings", value: String(openings), ok: openings === 2 },
+    { label: "Exterior openings", value: String(openings), ok: endpoints && openings === 2 },
     { label: "Wall consistency", value: consistent ? "Verified" : "Mismatch", ok: consistent },
-    { label: "Unique solution", value: passages === rows * columns - 1 && maze.solution.length ? "Yes" : "No", ok: passages === rows * columns - 1 && maze.solution.length > 0 }
+    { label: "Answer path", value: solved ? "Verified" : "Mismatch", ok: solved },
+    { label: "Unique solution", value: passages===rows*columns-1 && solved ? "Yes":"No", ok: passages===rows*columns-1 && solved }
   ];
   return { valid: items.every(i => i.ok), items };
 }

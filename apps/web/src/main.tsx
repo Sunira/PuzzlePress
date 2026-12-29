@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Check, ChevronDown, CircleAlert, Download, FileDown, Maximize2, Minimize2, Grid3X3, KeyRound, QrCode, Route, Printer, RefreshCw, Save, Shuffle,  Upload } from "lucide-react";
-import { generateMaze, generateQRCode, generateWordSearch, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
+import { mazeStats, generateMaze, generateQRCode, generateWordSearch, normalizeWords, QR_ICON_IDS, validateMaze, validateQRCode, validateWordSearch, type MazeResult, type QRCodeResult, type QRCodeOptions, type QRIcon, type ValidationReport, type WordSearchResult } from "@puzzle-press/puzzle-engine";
 import { getWordListLayout, QR_ICON_OPTIONS, renderWorksheet } from "@puzzle-press/renderer";
 import { downloadSvg, downloadText, svgToJpeg, svgToPdf, svgToPng } from "@puzzle-press/export";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import "./styles.css";
 import "./print.css";
 import "./controls.css";
 import "./soft-studio.css";
+import "./maze.css";
 
 type Puzzle = WordSearchResult | MazeResult | QRCodeResult;
 type Kind = "wordSearch" | "maze" | "qrCode";
@@ -20,14 +21,23 @@ const DEFAULT_QR_SETTINGS: QRSettings = { payloadType:"url", url:"https://sunira
 const QRSettingsSchema = z.object({ payloadType:z.enum(["url","vcard","sms","email"]), url:z.string(), contactName:z.string(), contactCompany:z.string(), contactTitle:z.string(), contactPhone:z.string(), contactEmail:z.string(), contactWebsite:z.string(), contactAddress:z.string(), smsPhone:z.string(), smsMessage:z.string(), emailTo:z.string(), emailSubject:z.string(), emailBody:z.string(), foreground:z.string().regex(/^#[0-9a-f]{6}$/i), background:z.string().regex(/^#[0-9a-f]{6}$/i), errorCorrection:z.enum(["M","Q","H"]), icon:z.enum(QR_ICON_IDS), iconColor:z.string().regex(/^#[0-9a-f]{6}$/i), iconSize:z.number().min(8).max(18) });
 const LegacyMazeIconSchema = z.enum(["★","▶","●","◆","⌂","⚑","✓"]);
 const MazeIconSchema = z.union([z.enum(QR_ICON_IDS),LegacyMazeIconSchema]);
-const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ rows:z.number().min(5).max(50), columns:z.number().min(5).max(50), seed:z.string().min(1), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
+const MazeSettings = z.object({
+  style:z.enum(["mixed","straight","winding","branching"]),
+  entrance:z.enum(["vertical","horizontal","random","corners"]),
+  wallWidth:z.number().min(.65).max(1.6), routeWidth:z.number().min(.65).max(1.6),
+  labels:z.boolean(), legacy:z.boolean()
+});
+type MazeSettings = z.infer<typeof MazeSettings>;
+const defaultMaze:MazeSettings = {style:"mixed", entrance:"vertical", wallWidth:1, routeWidth:1, labels:false, legacy:false};
+const validSize = (n:number) => Number.isInteger(n) && n>=5 && n<=50;
+const ProjectSchema = z.object({ version:z.literal(1), kind:z.enum(["wordSearch","maze","qrCode"]), settings:z.object({ maze:MazeSettings.optional(), rows:z.number().min(5).max(50), columns:z.number().min(5).max(50), seed:z.string().transform(v=>v.trim()?v:"cosmic-42"), difficulty:z.enum(["easy","medium","hard"]), words:z.string(), title:z.string(), instructions:z.string(), theme:z.enum(["classroom","ocean","space","garden"]).optional(), accentColor:z.string().regex(/^#[0-9a-f]{6}$/i).optional(), startIcon:MazeIconSchema.optional(), endIcon:MazeIconSchema.optional(), pageSize:z.enum(["letter","a4"]), highContrast:z.boolean(), puzzleOnly:z.boolean().optional(), qr:QRSettingsSchema.optional() }) });
 const LEGACY_THEME_COLORS = { classroom:"#145c52", ocean:"#146b8c", space:"#5946a8", garden:"#5f772b" } as const;
 const LOCAL_STORAGE_KEY = "puzzle-press:current-project";
 const LocalProjectSchema = ProjectSchema.extend({ preview: z.enum(["puzzle","answer","validation"]).optional() });
-type WorkspaceSnapshot = { kind: Kind; rows: number; columns: number; seed: string; difficulty: "easy"|"medium"|"hard"; words: string; title: string; instructions: string; accentColor: string; startIcon: QRIcon; endIcon: QRIcon; pageSize: "letter"|"a4"; highContrast: boolean; puzzleOnly: boolean; preview: Preview; qr: QRSettings };
+type WorkspaceSnapshot = { maze:MazeSettings; kind: Kind; rows: number; columns: number; seed: string; difficulty: "easy"|"medium"|"hard"; words: string; title: string; instructions: string; accentColor: string; startIcon: QRIcon; endIcon: QRIcon; pageSize: "letter"|"a4"; highContrast: boolean; puzzleOnly: boolean; preview: Preview; qr: QRSettings };
 const LEGACY_MAZE_ICON_MAP: Record<string,QRIcon> = {"★":"star","▶":"plane","●":"circleGauge","◆":"mapPin","⌂":"hotel","⚑":"mapPin","✓":"mapPinCheck"};
 const normalizeMazeIcon = (icon:string|undefined,fallback:QRIcon):QRIcon => LEGACY_MAZE_ICON_MAP[icon || ""] || (QR_ICON_IDS.includes(icon as QRIcon) ? icon as QRIcon : fallback);
-const DEFAULT_WORKSPACE: WorkspaceSnapshot = { kind:"wordSearch", rows:20, columns:20, seed:"cosmic-42", difficulty:"medium", words:DEFAULT_WORDS, title:"Cosmic Word Quest", instructions:"Find every hidden word in the grid below.", accentColor:"#5946a8", startIcon:"star", endIcon:"mapPinCheck", pageSize:"letter", highContrast:false, puzzleOnly:false, preview:"puzzle", qr:DEFAULT_QR_SETTINGS };
+const DEFAULT_WORKSPACE: WorkspaceSnapshot = { maze:defaultMaze, kind:"wordSearch", rows:20, columns:20, seed:"cosmic-42", difficulty:"medium", words:DEFAULT_WORDS, title:"Cosmic Word Quest", instructions:"Find every hidden word in the grid below.", accentColor:"#5946a8", startIcon:"star", endIcon:"mapPinCheck", pageSize:"letter", highContrast:false, puzzleOnly:false, preview:"puzzle", qr:DEFAULT_QR_SETTINGS };
 function loadWorkspace(): WorkspaceSnapshot {
   if (typeof window === "undefined") return { ...DEFAULT_WORKSPACE };
   try {
@@ -35,7 +45,7 @@ function loadWorkspace(): WorkspaceSnapshot {
     if (!stored) return { ...DEFAULT_WORKSPACE };
     const project = LocalProjectSchema.parse(JSON.parse(stored));
     const settings = project.settings;
-    return { kind:project.kind, rows:settings.rows, columns:settings.columns, seed:settings.seed, difficulty:settings.difficulty, words:settings.words, title:settings.title, instructions:settings.instructions, accentColor:settings.accentColor || LEGACY_THEME_COLORS[settings.theme || "classroom"], startIcon:normalizeMazeIcon(settings.startIcon,"star"), endIcon:normalizeMazeIcon(settings.endIcon,"mapPinCheck"), pageSize:settings.pageSize, highContrast:settings.highContrast, puzzleOnly:settings.puzzleOnly || false, preview:project.preview || "puzzle", qr:settings.qr || DEFAULT_QR_SETTINGS };
+    return { maze:settings.maze??{...defaultMaze,legacy:project.kind==="maze"}, kind:project.kind, rows:settings.rows, columns:settings.columns, seed:settings.seed, difficulty:settings.difficulty, words:settings.words, title:settings.title, instructions:settings.instructions, accentColor:settings.accentColor || LEGACY_THEME_COLORS[settings.theme || "classroom"], startIcon:normalizeMazeIcon(settings.startIcon,"star"), endIcon:normalizeMazeIcon(settings.endIcon,"mapPinCheck"), pageSize:settings.pageSize, highContrast:settings.highContrast, puzzleOnly:settings.puzzleOnly || false, preview:project.preview || "puzzle", qr:settings.qr || DEFAULT_QR_SETTINGS };
   } catch {
     return { ...DEFAULT_WORKSPACE };
   }
@@ -51,10 +61,12 @@ function App() {
   const [zoom,setZoom] = useState(false);
   const [showPreview,setShowPreview] = useState(false);
   const [generatedKey,setGeneratedKey] = useState("");
+  const [maze,setMaze]=useState(initialWorkspace.maze);
+  const invalidMaze=kind==="maze" && (!validSize(rows)||!validSize(columns)||!seed.trim());
   const generationKey = JSON.stringify(kind === "qrCode" ? [kind,qr] :
-    [kind,rows,columns,seed,kind === "wordSearch" && [words,difficulty]]);
+    [kind,rows,columns,seed,kind === "wordSearch" ? [words,difficulty] : [difficulty,maze.style,maze.entrance,maze.legacy]]);
   const pending = generationKey !== generatedKey;
-  const settings=useMemo(()=>({rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr}),[rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr]);
+  const settings=useMemo(()=>({maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr}),[maze,rows,columns,seed,difficulty,words,title,instructions,accentColor,startIcon,endIcon,pageSize,highContrast,puzzleOnly,qr]);
   const normalizedWords = useMemo(() => normalizeWords(words.split(/\n|,/)), [words]);
   const wordList = useMemo(() => getWordListLayout(normalizedWords), [normalizedWords]);
   const maxWordLength = Math.min(40, Math.max(5, rows, columns));
@@ -72,7 +84,7 @@ function App() {
   }
   const invalidWordList = kind === "wordSearch" && wordListIssues.length > 0;
   const generate = () => {
-    if (invalidWordList) return;
+    if (invalidWordList || invalidMaze) {setBusy(false);return;}
     setBusy(true);
     setError("");
     return requestAnimationFrame(() => {
@@ -82,7 +94,7 @@ function App() {
           const directions = difficulty === "easy" ? ["horizontal", "vertical"] as const : ["horizontal", "vertical", "diagonalDown", "diagonalUp"] as const;
           next = generateWordSearch({ rows, columns, words: words.split(/\n|,/), directions: [...directions], allowOverlap: difficulty !== "easy", allowReverse: difficulty === "hard", seed });
         } else if (kind === "maze") {
-          next = generateMaze(rows, columns, seed);
+          next = generateMaze(rows, columns, seed, maze.legacy ? undefined : {...maze,difficulty});
         } else {
           next = generateQRCode(qr);
         }
@@ -102,7 +114,7 @@ function App() {
     if (kind === "qrCode") return;
     const frame = generate();
     return () => { if (frame !== undefined) cancelAnimationFrame(frame); };
-  }, [kind,generationRequest]);
+  }, [kind,generationRequest,kind==="maze"?generationKey:null]);
   useEffect(() => {
     if (kind !== "qrCode") return;
     let frame: number | undefined;
@@ -112,24 +124,25 @@ function App() {
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [kind,qr,generationRequest]);
-  useEffect(()=>{try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
-  const svg=useMemo(()=>puzzle && !invalidWordList?renderWorksheet(puzzle,{title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[puzzle,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
-  const safe = !pending && !busy && report?.valid && puzzle && !invalidWordList;
+  useEffect(()=>{if(invalidMaze)return;try{window.localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify({version:1,kind,settings,preview}));}catch{}},[kind,settings,preview]);
+  const svg=useMemo(()=>puzzle && !invalidWordList?renderWorksheet(puzzle,{...maze,title,instructions,accentColor,startIcon,endIcon,pageSize,answerKey:preview==="answer",highContrast,puzzleOnly}):"",[maze,puzzle,invalidWordList,title,instructions,accentColor,startIcon,endIcon,pageSize,preview,highContrast,puzzleOnly]);
+  const safe = !invalidMaze && !pending && !busy && report?.valid && puzzle && !invalidWordList;
   const fallbackFilename=kind==="qrCode"?"qr-code":kind==="maze"?"maze":"word-search";
   const filename=`${title.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"")||fallbackFilename}${preview==="answer"?"-answer-key":""}`;
   const generateLabel=kind==="qrCode"?"Generate QR code":kind==="maze"?"Generate maze":"Generate word search";
   const saveProject=()=>downloadText(JSON.stringify({version:1,kind,settings},null,2),`${filename}.json`,"application/json");
-  const loadProject=async(file:File)=>{try{const data=ProjectSchema.parse(JSON.parse(await file.text()));if(data.kind!==kind) drafts.current[kind]={kind,...settings,preview};setPreview('puzzle');setKind(data.kind);setRows(data.settings.rows);setColumns(data.settings.columns);setSeed(data.settings.seed);setDifficulty(data.settings.difficulty);setWords(data.settings.words);setTitle(data.settings.title);setInstructions(data.settings.instructions);setAccentColor(data.settings.accentColor || LEGACY_THEME_COLORS[data.settings.theme || "classroom"]);setStartIcon(normalizeMazeIcon(data.settings.startIcon,"star"));setEndIcon(normalizeMazeIcon(data.settings.endIcon,"mapPinCheck"));setPageSize(data.settings.pageSize);setHighContrast(data.settings.highContrast);setPuzzleOnly(data.settings.puzzleOnly || false);setQr(data.settings.qr || DEFAULT_QR_SETTINGS);setPuzzle(null);setReport(null);setError("");setGenerationRequest(request=>request+1);}catch{setError("That project file is invalid or unsupported.");}};
+  const loadProject=async(file:File)=>{try{const data=ProjectSchema.parse(JSON.parse(await file.text()));if(data.kind!==kind) drafts.current[kind]={kind,...settings,preview};setPreview('puzzle');setKind(data.kind);setMaze(data.settings.maze??{...defaultMaze,legacy:data.kind==="maze"});setRows(data.settings.rows);setColumns(data.settings.columns);setSeed(data.settings.seed);setDifficulty(data.settings.difficulty);setWords(data.settings.words);setTitle(data.settings.title);setInstructions(data.settings.instructions);setAccentColor(data.settings.accentColor || LEGACY_THEME_COLORS[data.settings.theme || "classroom"]);setStartIcon(normalizeMazeIcon(data.settings.startIcon,"star"));setEndIcon(normalizeMazeIcon(data.settings.endIcon,"mapPinCheck"));setPageSize(data.settings.pageSize);setHighContrast(data.settings.highContrast);setPuzzleOnly(data.settings.puzzleOnly || false);setQr(data.settings.qr || DEFAULT_QR_SETTINGS);setPuzzle(null);setReport(null);setError("");setGenerationRequest(request=>request+1);}catch{setError("That project file is invalid or unsupported.");}};
   const exportAction=async(type:"svg"|"png"|"jpeg"|"pdf")=>{if(!safe)return;if(type==="svg")downloadSvg(svg,`${filename}.svg`);if(type==="png")await svgToPng(svg,`${filename}.png`);if(type==="jpeg")await svgToJpeg(svg,`${filename}.jpg`);if(type==="pdf")await svgToPdf(svg,`${filename}.pdf`,pageSize);};
   function changeKind(next: Kind) {
     if (next === kind) return;
     drafts.current[kind] = {kind,...settings,preview};
     const draft = drafts.current[next] ?? {
-      ...DEFAULT_WORKSPACE, seed, accentColor, pageSize, highContrast, puzzleOnly,
+      ...DEFAULT_WORKSPACE, seed:seed.trim()?seed:"cosmic-42", accentColor, pageSize, highContrast, puzzleOnly,
       ...(next === "maze" && {rows:25, columns:25, title:"The Winding Way", instructions:"Find a path from START to FINISH."}),
       ...(next === "qrCode" && {title:"Scan Me", instructions:"Scan this QR code with your phone."})
     };
     setKind(next);
+    setMaze(draft.maze);
     setRows(draft.rows);
     setColumns(draft.columns);
     setTitle(draft.title);
@@ -151,7 +164,7 @@ function App() {
     setZoom(false);
   }
   return <div className={`app ${showPreview?"view-preview":"view-edit"} ${highContrast?"contrast":""}`}>
-    <header><div className="brand"><span className="brand-mark"><Grid3X3 size={22}/></span><div><strong>Puzzle Press</strong><small>Worksheet studio</small></div></div><div className="header-actions"><button className="quiet" aria-label="Load project JSON" onClick={()=>fileRef.current?.click()}><Upload/>Load</button><button className="quiet" aria-label="Save project JSON" onClick={saveProject}><Save/>Save</button><input ref={fileRef} hidden type="file" accept="application/json" onChange={e=>{const file=e.target.files?.[0];if(file) loadProject(file);e.target.value="";}}/>
+    <header><div className="brand"><span className="brand-mark"><Grid3X3 size={22}/></span><div><strong>Puzzle Press</strong><small>Worksheet studio</small></div></div><div className="header-actions"><button className="quiet" aria-label="Load project JSON" onClick={()=>fileRef.current?.click()}><Upload/>Load</button><button className="quiet" disabled={invalidMaze} aria-label="Save project JSON" onClick={saveProject}><Save/>Save</button><input ref={fileRef} hidden type="file" accept="application/json" onChange={e=>{const file=e.target.files?.[0];if(file) loadProject(file);e.target.value="";}}/>
         <button className="export-top" popoverTarget="exports" disabled={!safe}><Download/>Export<ChevronDown/></button>
         <div id="exports" popover="auto" onClick={e=>e.currentTarget.hidePopover()}>
           <button disabled={!safe} onClick={()=>exportAction("pdf")}><FileDown/>PDF document</button>
@@ -184,10 +197,10 @@ function App() {
             Words over {wordList.longWordThreshold} letters lower the list limit to {wordList.longWordMaxWords} words.
           </small>
           <small id="word-feedback" className="word-feedback" aria-live="polite">{wordListIssues.join(" ")}</small>
-        </label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section><section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section></>}
+        </label>}<label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={54}/></label><label>Instructions<input value={instructions} onChange={e=>setInstructions(e.target.value)} maxLength={90}/></label></section>{kind==="maze"?<MazeControls {...{rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}}/>:<section><h2>Puzzle setup</h2><div className="two-col"><label>Rows<input type="number" min="5" max="50" value={rows} onChange={e=>setRows(+e.target.value)}/></label><label>Columns<input type="number" min="5" max="50" value={columns} onChange={e=>setColumns(+e.target.value)}/></label></div><label>Difficulty<div className="select-wrap"><select value={difficulty} onChange={e=>setDifficulty(e.target.value as typeof difficulty)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><ChevronDown/></div></label><label>Seed<div className="seed-control"><input value={seed} onChange={e=>setSeed(e.target.value)} required/><button type="button" onClick={()=>setSeed(randomSeed())} aria-label="Generate a new random seed"><Shuffle/>New</button></div><small>Same settings + seed = same puzzle</small></label></section>}</>}
         <section><h2>Worksheet</h2><div className="two-col"><label>Color<div className="color-picker"><input type="color" value={accentColor} onChange={e=>setAccentColor(e.target.value)} aria-label="Worksheet accent color"/><output>{accentColor.toUpperCase()}</output></div></label><label>Page<div className="select-wrap"><select value={pageSize} onChange={e=>setPageSize(e.target.value as "letter"|"a4")}><option value="letter">US Letter</option><option value="a4">A4</option></select><ChevronDown/></div></label></div>{kind==="maze"&&<div className="two-col"><LucideIconSelect label="Start icon" value={startIcon} onChange={setStartIcon}/><LucideIconSelect label="Finish icon" value={endIcon} onChange={setEndIcon}/></div>}<label className="check"><input type="checkbox" checked={highContrast} onChange={e=>setHighContrast(e.target.checked)}/><span>High-contrast print mode</span></label><label className="check"><input type="checkbox" checked={puzzleOnly} onChange={e=>setPuzzleOnly(e.target.checked)}/><span>Content only — hide page header and branding</span></label></section>
         {error&&<div className="error"><CircleAlert/><span>{error}</span></div>}
-        {kind!=="qrCode" && <div className="action-bar">
+        {kind==="maze"?<div className="action-bar"><button className="generate" disabled={busy || !validSize(rows)||!validSize(columns)} onClick={()=>{setSeed(randomSeed());setMaze({...maze,legacy:false});setShowPreview(true)}}><Shuffle/>New maze</button></div>:kind!=="qrCode" && <div className="action-bar">
           <button className="generate" onClick={()=>{
             setPreview("puzzle");
             generate();
@@ -204,8 +217,8 @@ function App() {
           </div>
           {preview!=="validation" && <button className="zoom" aria-label={zoom?"Fit page":"Zoom in"} disabled={!svg} onClick={()=>setZoom(!zoom)}>{zoom?<Minimize2/>:<Maximize2/>}</button>}
         </div>
-        {pending && puzzle && kind!=="qrCode" && <div role="status" className="pending">{invalidWordList?"Check your word list.":"Settings changed. Generate to update the preview."}</div>}
-        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null}/>}{svg?<div className={`${preview==="validation"?"print-only":""} paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
+        {pending && puzzle && kind==="wordSearch" && <div role="status" className="pending">{invalidWordList?"Check your word list.":"Settings changed. Generate to update the preview."}</div>}
+        <div className={zoom?"canvas-area zoomed":"canvas-area"}>{preview==="validation" && <Validation report={safe?report:null} maze={safe && puzzle?.type==="maze"?puzzle:undefined} level={maze.legacy?"Original":difficulty}/>}{svg?<div className={`${preview==="validation"?"print-only":""} paper ${pageSize}`} dangerouslySetInnerHTML={{__html:svg}}/>:preview!=="validation" && <div className="empty"><Grid3X3/><h3>{error || (invalidWordList?"Check your word list":"Preparing preview…")}</h3></div>}</div>
       </section>
     </main>
   </div>;
@@ -220,5 +233,44 @@ function QRBuilder({value,onChange}:{value:QRSettings;onChange:React.Dispatch<Re
   const update=<K extends keyof QRSettings>(key:K,next:QRSettings[K])=>onChange(current=>({...current,[key]:next}));
   const chooseIcon=(icon:QRIcon)=>onChange(current=>({...current,icon,errorCorrection:icon==="none"?current.errorCorrection:"H"}));
   return <section className="qr-builder"><h2>QR content</h2><label>Type<div className="select-wrap"><select value={value.payloadType} onChange={event=>update("payloadType",event.target.value as QRSettings["payloadType"])}><option value="url">URL / Website</option><option value="vcard">vCard / Contact</option><option value="sms">Text message</option><option value="email">Email</option></select><ChevronDown/></div></label>{value.payloadType==="url"&&<label>Website URL<input value={value.url} onChange={event=>update("url",event.target.value)} placeholder="https://example.com"/><small>Opens a website, menu, or online resource.</small></label>}{value.payloadType==="vcard"&&<><label>Contact name<input value={value.contactName} onChange={event=>update("contactName",event.target.value)} placeholder="Taylor Morgan"/></label><div className="two-col"><label>Phone<input value={value.contactPhone} onChange={event=>update("contactPhone",event.target.value)}/></label><label>Email<input value={value.contactEmail} onChange={event=>update("contactEmail",event.target.value)}/></label></div><div className="two-col"><label>Company<input value={value.contactCompany} onChange={event=>update("contactCompany",event.target.value)}/></label><label>Job title<input value={value.contactTitle} onChange={event=>update("contactTitle",event.target.value)}/></label></div><label>Website<input value={value.contactWebsite} onChange={event=>update("contactWebsite",event.target.value)}/></label><label>Address<input value={value.contactAddress} onChange={event=>update("contactAddress",event.target.value)}/></label></>}{value.payloadType==="sms"&&<><label>Phone number<input value={value.smsPhone} onChange={event=>update("smsPhone",event.target.value)} placeholder="+1 555 123 4567"/></label><label>Message<textarea rows={4} value={value.smsMessage} onChange={event=>update("smsMessage",event.target.value)} placeholder="Write the pre-filled message"/></label></>}{value.payloadType==="email"&&<><label>Recipient<input type="email" value={value.emailTo} onChange={event=>update("emailTo",event.target.value)} placeholder="hello@example.com"/></label><label>Subject<input value={value.emailSubject} onChange={event=>update("emailSubject",event.target.value)}/></label><label>Message<textarea rows={4} value={value.emailBody} onChange={event=>update("emailBody",event.target.value)}/></label></>}<section className="qr-style"><h2>QR style</h2><div className="two-col"><label>Foreground<div className="color-picker"><input type="color" value={value.foreground} onChange={event=>update("foreground",event.target.value)}/><output>{value.foreground.toUpperCase()}</output></div></label><label>Background<div className="color-picker"><input type="color" value={value.background} onChange={event=>update("background",event.target.value)}/><output>{value.background.toUpperCase()}</output></div></label></div><label>Error correction<div className="select-wrap"><select value={value.errorCorrection} disabled={value.icon!=="none"} onChange={event=>update("errorCorrection",event.target.value as QRSettings["errorCorrection"])}><option value="M">Medium</option><option value="Q">Quartile</option><option value="H">High</option></select><ChevronDown/></div><small>{value.icon==="none"?"Higher correction creates a more resilient code.":"High correction is required with a center icon."}</small></label><LucideIconSelect label="Center icon" value={value.icon} onChange={chooseIcon} includeNone/>{value.icon!=="none"&&<><div className="two-col"><label>Icon color<div className="color-picker"><input type="color" value={value.iconColor} onChange={event=>update("iconColor",event.target.value)}/><output>{value.iconColor.toUpperCase()}</output></div></label><label>Icon size <span>{value.iconSize}%</span><input type="range" min="8" max="18" value={value.iconSize} onChange={event=>update("iconSize",Number(event.target.value))}/></label></div><small className="qr-note">The icon is limited to a scan-safe center shield.</small></>}</section></section>}
-function Validation({report}:{report:ValidationReport|null}){return <div className="validation-card"><div className="validation-title"><span className={report?.valid?"valid-icon":"invalid-icon"}>{report?.valid?<Check/>:<CircleAlert/>}</span><div><span>VALIDATION REPORT</span><h2>{report?.valid?"Output verified":"Waiting for valid output"}</h2><p>{report?.valid?"Every required validation check passed. This output is safe to export.":"Generate your content to run all validation checks."}</p></div></div><div className="checks">{report?.items.map(item=><div key={item.label}><span>{item.ok?<Check/>:<CircleAlert/>}{item.label}</span><strong>{item.value}</strong></div>)}</div>{report?.valid&&<div className="seal"><Check/><div><strong>Ready to export</strong><span>Generated output is validated.</span></div></div>}</div>}
+function Validation({report,maze,level}:{report:ValidationReport|null;maze?:MazeResult;level:string}){return <div className="validation-card"><div className="validation-title"><span className={report?.valid?"valid-icon":"invalid-icon"}>{report?.valid?<Check/>:<CircleAlert/>}</span><div><span>VALIDATION REPORT</span><h2>{report?.valid?"Output verified":"Waiting for valid output"}</h2><p>{report?.valid?"Every required validation check passed. This output is safe to export.":"Generate your content to run all validation checks."}</p></div></div>{maze && <Stats maze={maze} level={level}/>}<div className="checks">{report?.items.map(item=><div key={item.label}><span>{item.ok?<Check/>:<CircleAlert/>}{item.label}</span><strong>{item.value}</strong></div>)}</div>{report?.valid&&<div className="seal"><Check/><div><strong>Ready to export</strong><span>Generated output is validated.</span></div></div>}</div>}
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App/></React.StrictMode>);
+
+function Stats({maze,level}:{maze:MazeResult;level:string}) {
+  const {steps,turns,decisions,deadEnds}=mazeStats(maze);
+  return <div className="maze-stats">{Object.entries({Difficulty:level,Steps:steps,Turns:turns,Decisions:decisions,"Dead ends":deadEnds}).map(([label,n])=><div key={label}>{label}<strong>{n}</strong></div>)}</div>;
+}
+
+type Difficulty=WorkspaceSnapshot["difficulty"];
+function MazeControls({rows,columns,seed,difficulty,maze,setRows,setColumns,setSeed,setDifficulty,setMaze}:{
+  rows:number;columns:number;seed:string;difficulty:Difficulty;maze:MazeSettings;
+  setRows:(n:number)=>void;setColumns:(n:number)=>void;setSeed:(s:string)=>void;
+  setDifficulty:(d:Difficulty)=>void;setMaze:(m:MazeSettings)=>void;
+}) {
+  const tips={easy:"Shorter routes with fewer decisions.",medium:"A balance of turns and wrong paths.",hard:"More demanding routes with twists and detours."};
+  const update=(patch:Partial<MazeSettings>)=>setMaze({...maze,legacy:false,...patch});
+  const dimension=(label:string,value:number,set:(n:number)=>void)=><label>{label}
+    <input type="number" min="5" max="50" value={value||""} aria-invalid={!validSize(value)} onChange={e=>{set(+e.target.value);update({})}}/>
+    {!validSize(value)&&<small className="word-feedback">Whole number, 5–50</small>}
+  </label>;
+  return <section className="maze-options">
+    <h2>Difficulty</h2>
+    <div className="choices">{(["easy","medium","hard"] as const).map((level,i)=>
+      <button key={level} aria-pressed={!maze.legacy && difficulty===level} onClick={()=>{setDifficulty(level);update({})}}>
+        <span aria-hidden="true">{"▂▄▆".slice(0,i+1)}</span>{level}
+      </button>)}</div>
+    <small>{maze.legacy?"Original layout retained. Choose a level to regenerate.":tips[difficulty]}</small>
+    <h2>Grid size</h2>
+    <div className="choices">{[10,20,30,40].map(n=><button key={n} aria-pressed={rows===n&&columns===n} onClick={()=>{setRows(n);setColumns(n);update({})}}>{n}×{n}</button>)}</div>
+    <div className="two-col">{dimension("Rows",rows,setRows)}{dimension("Columns",columns,setColumns)}</div>
+    <label>Seed<input value={seed} aria-invalid={!seed.trim()} onChange={e=>{setSeed(e.target.value);update({})}}/>
+      {!seed.trim()?<small className="word-feedback">Enter a seed or choose New maze.</small>:<small>Same seed and settings give the same maze.</small>}
+    </label>
+    <label>Maze style<select value={maze.style} onChange={e=>update({style:e.target.value as MazeSettings["style"]})}>
+      <option value="mixed">Mixed</option><option value="branching">Branching</option><option value="straight">Straight corridors</option><option value="winding">Winding</option>
+    </select></label>
+    <label>Entrance and exit<select value={maze.entrance} onChange={e=>update({entrance:e.target.value as MazeSettings["entrance"]})}>
+      <option value="vertical">Top to bottom</option><option value="horizontal">Left to right</option><option value="corners">Opposite corners</option><option value="random">Random edges</option>
+    </select></label>
+  </section>
+}

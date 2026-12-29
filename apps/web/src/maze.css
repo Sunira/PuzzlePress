@@ -1,0 +1,8 @@
+.maze-options .choices { display:flex; gap:5px; margin-bottom:10px }
+.choices button,.maze-tool { background:white; color:var(--green); border:1px solid var(--line); border-radius:8px; padding:10px 4px; flex:1; font-size:12px; font-weight:700; text-transform:capitalize }
+.choices button[aria-pressed=true] { color:white; background:var(--green) }
+.choices span { display:block; font-size:14px; margin-bottom:4px }
+.settings-panel .maze-options small+h2 { margin-top:20px }
+.settings-panel [aria-invalid=true] { border-color:#b03229 }
+.maze-stats { display:flex; gap:12px; justify-content:space-between; flex-wrap:wrap; margin-top:20px; font-size:12px }
+.maze-stats strong { display:block; text-transform:capitalize; font-size:16px }
